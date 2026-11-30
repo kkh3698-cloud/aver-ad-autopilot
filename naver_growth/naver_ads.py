@@ -97,6 +97,10 @@ class NaverAdsClient:
     def list_keywords(self, adgroup_id: str) -> list[dict]:
         return self.request("GET", "/ncc/keywords", params={"nccAdgroupId": adgroup_id})
 
+    def list_ad_extensions(self, owner_id: str) -> list[dict]:
+        """확장소재 목록 (읽기 전용). owner_id = 광고그룹 ID."""
+        return self.request("GET", "/ncc/ad-extensions", params={"ownerId": owner_id}) or []
+
     def daily_stats(self, entity_id: str, since: date, until: date) -> list[dict]:
         """엔티티(소재/키워드/광고그룹) 하나의 일별 통계."""
         res = self.request("GET", "/stats", params={

@@ -155,6 +155,27 @@ def issue_body(cfg, db, p) -> str:
     if p["replaces_label"]:
         lines += ["", f"**승인 시 꺼질 기존 소재:** {p['replaces_label'].replace('|', ' / ')}",
                   "(보통은 새 소재가 네이버 검수를 통과한 뒤에 꺼집니다. 광고그룹 소재 수가 꽉 차 있으면 먼저 끄고 새 소재를 등록하며, 등록에 실패하면 다시 켭니다)"]
+    try:
+        rv = json.loads(p["review"] or "null")
+    except (KeyError, IndexError, TypeError):
+        rv = None
+    if rv:
+        risk_ko = {"low": "🟢 낮음", "medium": "🟡 보통", "high": "🔴 높음"}.get(rv.get("risk"), "-")
+        who = "Claude 검수 점검 + 규칙 검사" if rv.get("checked_by") == "claude" else "규칙 검사만"
+        lines += ["", f"### 🔍 사전 점검 ({who})", f"- 네이버 검수 반려 위험: {risk_ko}"]
+        if rv.get("original"):
+            lines.append(f"- 점검 중 수정됨: ~~{rv['original']}~~ → 위 문구")
+        lines += [f"- {x}" for x in (rv.get("issues") or [])] or ["- 지적 사항 없음"]
+    try:
+        ph = json.loads(p["photo"] or "null")
+    except (KeyError, IndexError, TypeError):
+        ph = None
+    if ph:
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        lines += ["", "### 🖼 추천 사진 (이미지형 확장소재용)",
+                  f"![추천 사진](https://github.com/{repo}/blob/main/{ph['path']}?raw=true)",
+                  f"<sub>{ph['path']} — {ph.get('reason') or ph.get('description', '')}</sub>",
+                  "<sub>사진 자동 등록은 아직 준비 중이라, 지금은 추천만 합니다.</sub>"]
     lines += ["", f"**제안 이유:** {p['reason']}", "",
               f"<sub>입찰가는 바꾸지 않습니다 · 응답이 없으면 {cfg.get('approvals.expire_days', 7)}일 뒤 자동 만료</sub>"]
     if cfg.dry_run:

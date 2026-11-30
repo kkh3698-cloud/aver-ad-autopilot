@@ -136,8 +136,18 @@ def propose(cfg, db, today: date | None = None) -> tuple[list[int], list[str]]:
         variants, rejected, patterns = copygen.generate(cfg, gname, winners, loser_info, existing, n,
                                                         refs, banned_extra, past_tests(cfg, db, gid, today))
         notes += [f"[{gname}] 문구 탈락: {x}" for x in rejected]
+        # 승인 요청 전 사전 점검 (네이버 검수 기준·사실 확인·사진 선택)
+        from . import photos as photo_lib
+        from .reviewer import review
+        cat = photo_lib.catalog(db)
+        by_photo = {p["id"]: p for p in cat}
+        reviewed, review_notes = review(cfg, variants, cat,
+                                        list(cfg.get("copygen.banned_words", [])) + banned_extra, existing)
+        notes += [f"[{gname}] {x}" for x in review_notes]
+        variants = [v for v, _ in reviewed]
+        reviews = [r for _, r in reviewed]
 
-        for i, v in enumerate(variants):
+        for i, (v, rv) in enumerate(zip(variants, reviews)):
             loser = free_losers[i] if i < len(free_losers) else None
             if loser:
                 lab = a["by_id"][loser.entity_id]["label"]
@@ -151,6 +161,11 @@ def propose(cfg, db, today: date | None = None) -> tuple[list[int], list[str]]:
                 hypothesis=v.hypothesis, pattern=v.pattern, inspiration_ids=json.dumps(v.inspired_by),
                 replaces_ad_id=loser.entity_id if loser else None, replaces_label=lab,
                 reason=reason, source=v.source,
+                review=json.dumps({k: rv.get(k) for k in ("verdict", "risk", "issues", "checked_by", "original")},
+                                  ensure_ascii=False),
+                photo=json.dumps({"path": by_photo[rv["photo_id"]]["path"], "reason": rv.get("photo_reason", ""),
+                                  "description": by_photo[rv["photo_id"]]["description"]}, ensure_ascii=False)
+                if rv.get("photo_id") in by_photo else None,
             )
             new_ids.append(pid)
     return new_ids, notes

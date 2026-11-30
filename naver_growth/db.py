@@ -93,6 +93,18 @@ CREATE TABLE IF NOT EXISTS proposals (
 
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 
+CREATE TABLE IF NOT EXISTS photos (
+    hash TEXT PRIMARY KEY,         -- 파일 내용 해시 (같은 사진 재평가 방지)
+    path TEXT,
+    description TEXT,
+    themes TEXT,                   -- JSON
+    quality INTEGER,
+    issues TEXT,                   -- JSON
+    usable INTEGER,
+    evaluated_at TEXT,
+    present INTEGER DEFAULT 1      -- 폴더에 아직 있는지
+);
+
 CREATE TABLE IF NOT EXISTS actions_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_at TEXT NOT NULL,
@@ -118,6 +130,10 @@ class DB:
                 c.execute("ALTER TABLE proposals ADD COLUMN kind TEXT DEFAULT 'creative'")
             if "target_id" not in cols:
                 c.execute("ALTER TABLE proposals ADD COLUMN target_id TEXT")
+            if "review" not in cols:
+                c.execute("ALTER TABLE proposals ADD COLUMN review TEXT")
+            if "photo" not in cols:
+                c.execute("ALTER TABLE proposals ADD COLUMN photo TEXT")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -337,6 +353,33 @@ class DB:
             cur = c.execute(f"UPDATE proposals SET {sets} WHERE id=? AND status=?",
                             list(f.values()) + [pid, from_status])
             return cur.rowcount == 1
+
+    # ---- photos ---------------------------------------------------------
+    def photo(self, h: str) -> sqlite3.Row | None:
+        with self.conn() as c:
+            return c.execute("SELECT * FROM photos WHERE hash=?", (h,)).fetchone()
+
+    def photo_seen(self, h: str, path: str) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE photos SET path=?, present=1 WHERE hash=?", (path, h))
+
+    def add_photo(self, h: str, path: str, description: str, themes: list[str], quality: int,
+                  issues: list[str], usable: bool) -> None:
+        with self.conn() as c:
+            c.execute("INSERT OR REPLACE INTO photos VALUES (?,?,?,?,?,?,?,?,1)",
+                      (h, path, description, json.dumps(themes, ensure_ascii=False), quality,
+                       json.dumps(issues, ensure_ascii=False), int(usable), now()))
+
+    def photos(self, usable_only: bool = False) -> list[sqlite3.Row]:
+        q = "SELECT * FROM photos WHERE present=1" + (" AND usable=1" if usable_only else "")
+        with self.conn() as c:
+            return c.execute(q + " ORDER BY quality DESC, evaluated_at").fetchall()
+
+    def mark_photos_absent(self, keep: set[str]) -> None:
+        with self.conn() as c:
+            for (h,) in c.execute("SELECT hash FROM photos").fetchall():
+                if h not in keep:
+                    c.execute("UPDATE photos SET present=0 WHERE hash=?", (h,))
 
     # ---- kv -------------------------------------------------------------
     def kv_get(self, k: str, default: str | None = None) -> str | None:

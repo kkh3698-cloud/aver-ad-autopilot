@@ -80,6 +80,9 @@ class FakeAdsClient:
         return [{"nccAdgroupId": "grp-cut", "name": "커트", "userLock": False},
                 {"nccAdgroupId": "grp-perm", "name": "펌", "userLock": False}]
 
+    def list_ad_extensions(self, owner_id: str) -> list[dict]:
+        return []
+
     def list_ads(self, gid: str) -> list[dict]:
         return [self._public(a) for a in self.state["ads"].values() if a["nccAdgroupId"] == gid]
 

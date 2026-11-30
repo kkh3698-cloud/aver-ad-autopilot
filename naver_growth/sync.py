@@ -71,6 +71,17 @@ def sync_ads(cfg, db, client, today: date | None = None) -> dict[str, int]:
 
     for g in managed_adgroups(cfg):
         gid = g["id"]
+        # 확장소재 구조 파악용 (읽기 전용): 유형·필드 이름만 저장, 값은 저장하지 않음
+        try:
+            import json as _json
+            exts = [{"type": e.get("type"), "status": e.get("inspectStatus"), "userLock": e.get("userLock"),
+                     "keys": sorted(e.keys()),
+                     "body_keys": sorted((e.get("adExtension") or {}).keys())
+                     if isinstance(e.get("adExtension"), dict) else []}
+                    for e in client.list_ad_extensions(gid)]
+            db.kv_set(f"ad_extensions:{gid}", _json.dumps(exts, ensure_ascii=False))
+        except Exception as e:
+            print(f"[sync] 확장소재 조회 실패 ({gid}): {str(e)[:120]}")
         for ad in client.list_ads(gid):
             h, d = ad_label(ad)
             db.upsert_entity(ad["nccAdId"], "ad", gid, f"{h}|{d}", ad_status(ad),

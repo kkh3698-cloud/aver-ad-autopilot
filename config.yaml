@@ -112,6 +112,8 @@ inspiration:
 copygen:
   provider: auto                   # auto: ANTHROPIC_API_KEY 있으면 Claude(유료, 소액), 없으면 무료 템플릿
   model: claude-opus-5-5
+  review: true                     # 승인 요청 전 Claude 사전 점검 (네이버 검수 기준·사실 확인·사진 선택)
+  review_max_risk: medium          # 반려 위험이 이보다 높으면(high) 버림
   # 여기 적은 사실만 광고 문구에 쓰입니다. (출처: 네이버 플레이스 설명란, 2026-11-26)
   # 일부러 뺀 것: '교정운동 전문가'·'물리치료학과' (치료·교정이 의료 효과처럼 읽힐 수 있어 금지어로 막음),
   #               '완벽히 분리' → '분리' 로만 표현
@@ -146,6 +148,11 @@ copygen:
     - { headline: "혼자 운동이 막막할 때", description: "운동 목적과 움직임부터 확인하는 1:1 PT, 경산 하양 엘핏.", hypothesis: "고민 공감형" }
     - { headline: "하양 헬스장 엘핏 PT", description: "PT 회원은 추가 요금 없이 개인운동 가능. 운동 영상 피드백 제공.", hypothesis: "수업 외 관리" }
     - { headline: "체육교육 전공 대표 PT", description: "체육교육과 졸업 대표가 운동 원리를 설명하며 1:1로 지도합니다.", hypothesis: "전문성(학력)" }
+
+photos:                            # 광고 사진 (직접 찍은 매장 사진만 — 인터넷 사진은 저작권 문제로 사용 안 함)
+  path: photos                     # 저장소의 photos 폴더에 올리면 자동 평가
+  min_quality: 3                   # 1~5 중 이 이상만 추천
+  max_new_per_run: 10              # 한 번에 평가할 새 사진 수 (비용 관리)
 
 notify:
   # 비밀값은 .env 의 SLACK_WEBHOOK_URL / TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID

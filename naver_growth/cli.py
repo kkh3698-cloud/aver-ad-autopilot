@@ -139,6 +139,10 @@ def setup_problems(cfg) -> list[str]:
         out.append("(선택) YOUTUBE_API_KEY 가 없어 유튜브 인기 영상은 참고하지 않습니다")
     if "OO헤어" in str(cfg.get("business.name", "")):
         out.append("config.yaml 의 가게 정보(business)가 아직 예시값입니다")
+    if not (cfg.base_dir / cfg.get("photos.path", "photos")).exists() or not any(
+            p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
+            for p in (cfg.base_dir / cfg.get("photos.path", "photos")).rglob("*")):
+        out.append("(추천) photos 폴더에 직접 찍은 매장 사진을 올리면, 광고마다 어울리는 사진을 골라 추천합니다")
     if len((cfg.get("copygen.brand_notes") or "").strip().splitlines()) <= 3:
         out.append("(추천) 광고에 쓸 가게 특징이 적습니다 — 플레이스 설명란 내용을 config.yaml 의 brand_notes 에 추가하면 문구가 좋아집니다")
     return out
@@ -176,6 +180,8 @@ def cmd_run(cfg, db, args):
     from .creative import drop_unmanaged
     lines += step("관리 대상 정리", lambda: drop_unmanaged(cfg, db)) or []
     step("인기 콘텐츠 수집", lambda: cmd_inspire(cfg, db, args))
+    from . import photos as photo_lib
+    lines += step("사진 평가", lambda: photo_lib.scan(cfg, db)) or []
     ids, notes = (step("소재 제안", lambda: cmd_propose(cfg, db, args)) if client else None) or ([], [])
     if cfg.get("ads.bidding.enabled", False) and client:
         from .executor import apply_plan

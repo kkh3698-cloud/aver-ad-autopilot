@@ -26,7 +26,10 @@ def keyword_proposals(cfg, db, today: date | None = None) -> tuple[list[int], li
     lookback = kp.get("lookback_days", 28)
     since = (today - timedelta(days=lookback)).isoformat()
     protect = [w.lower() for w in kp.get("protect_contains", [])]
-    max_new = kp.get("max_new_per_week", 3)
+    week_ago = (today - timedelta(days=7)).isoformat()
+    made_this_week = sum(1 for p in db.proposals(limit=500)
+                         if (p["kind"] or "") == "keyword_pause" and (p["created_at"] or "") >= week_ago)
+    max_new = max(kp.get("max_new_per_week", 3) - made_this_week, 0)   # 지난 7일 동안 낸 제안까지 포함해서 셈
     floor = kp.get("min_active_keywords", 10)
     open_kw = [p for p in db.proposals(["pending", "approved"]) if (p["kind"] or "") == "keyword_pause"]
     room = max(kp.get("max_open", 3) - len(open_kw), 0)
@@ -76,5 +79,5 @@ def keyword_proposals(cfg, db, today: date | None = None) -> tuple[list[int], li
             ids.append(pid)
             room -= 1
         if len(cands) > len(ids):
-            notes.append(f"[{g.get('name')}] 정리 후보 키워드가 {len(cands)}개 더 있지만 한 주에 {max_new}개까지만 제안합니다")
+            notes.append(f"[{g.get('name')}] 정리 후보 키워드가 더 있지만 한 주에 {kp.get('max_new_per_week', 3)}개까지만 제안합니다")
     return ids, notes

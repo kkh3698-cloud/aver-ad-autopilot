@@ -403,3 +403,18 @@ def test_past_tests_summarize_live_and_rejected(env):
     assert "수집 중" in texts                       # 새 소재는 데이터 쌓이는 중
     if db.proposal(ids[1])["adgroup_id"] == gid:
         assert "거절" in texts
+
+
+def test_keyword_weekly_cap_counts_previous_runs(env):
+    from naver_growth.keywords import keyword_proposals
+    cfg, db = env
+    _prepare(cfg, db)
+    gid = cfg.raw["_auto_adgroups"][0]["id"]
+    for i in range(6):
+        k = f"kw-b{i}"
+        db.upsert_entity(k, "keyword", gid, f"넓은말{i}", "active", bid=70)
+        db.upsert_stat(k, "keyword", gid, date.today().isoformat(), 9000 + i, 1, 70, 0, 1.2)
+    cfg.raw["keywords_policy"].update(min_active_keywords=0, max_open=10, max_new_per_week=3)
+    first, _ = keyword_proposals(cfg, db)
+    second, _ = keyword_proposals(cfg, db)      # 같은 주에 한 번 더 실행
+    assert len(first) == 3 and second == []

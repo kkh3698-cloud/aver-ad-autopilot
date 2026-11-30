@@ -259,6 +259,8 @@ def sync_states(cfg, db, gh: GitHub | None = None) -> list[str]:
         is_kw = (p["kind"] or "creative") == "keyword_pause"
         if is_kw and status == "live":
             label, msg = "교체완료", "✅ 키워드를 껐습니다. {note}"
+        elif is_kw and status == "rejected":
+            msg = "거절 처리했습니다. 키워드는 그대로 켜 두고, 이 키워드는 다시 제안하지 않습니다."
         if dry_hold:
             label, msg = "승인됨", "✅ 승인 확인. 단, **연습 모드(dry_run)** 라 실제 광고는 바꾸지 않았습니다."
         try:

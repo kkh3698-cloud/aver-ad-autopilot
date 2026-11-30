@@ -214,3 +214,14 @@ def test_weekly_report_once_per_day_and_keyword_issue(gh_env):
     n = int(db.kv_get(f"gh_issue:{kids[0]}"))
     assert "키워드 끄기" in fake.issues[n]["title"] and "키워드" in fake.issues[n]["labels"]
     assert "입찰가는 바꾸지 않습니다" in fake.issues[n]["body"]
+
+
+def test_classify_korean_variants_and_no_false_approval():
+    c = github_ops.classify
+    for t in ["승인", "승인합니다", "네", "예", "진행해주세요", "좋아요", "ok", "👍"]:
+        assert c(t) == "approve", t
+    for t in ["거절", "거부", "아니요", "보류", "패스", "no", "👎"]:
+        assert c(t) == "reject", t
+    # 실수로 승인되면 안 되는 일반 댓글 (실제로 '네이버', '예약' 앞글자가 '네', '예')
+    for t in ["네이버 검수는 언제?", "예약은 어떻게", "노출이 왜 적어요", "제목만 바꿔주세요"]:
+        assert c(t) is None, t

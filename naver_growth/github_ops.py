@@ -24,8 +24,10 @@ LABELS = {
     "소재제안": "1d76db", "승인대기": "fbca04", "승인됨": "0e8a16", "거절됨": "cccccc",
     "검수중": "c5def5", "교체완료": "0e8a16", "실패": "d93f0b", "대시보드": "5319e7", "키워드": "bfd4f2", "주간리포트": "0052cc",
 }
-APPROVE_WORDS = ("승인", "ok", "okay", "approve", "yes", "✅", "👍", "ㅇㅋ", "좋아")
-REJECT_WORDS = ("거절", "reject", "no", "❌", "👎", "반려", "취소")
+APPROVE_WORDS = ("승인", "허가", "허락", "진행", "좋아", "좋습니다", "네", "예", "ㅇㅋ", "ㅇㅇ",
+                 "ok", "okay", "approve", "yes", "✅", "👍")
+REJECT_WORDS = ("거절", "거부", "반려", "취소", "아니", "안해", "안함", "싫어", "패스", "보류", "ㄴㄴ",
+                "reject", "no", "❌", "👎")
 TITLE_RE = re.compile(r"\[승인요청 #(\d+)\]")
 
 
@@ -83,15 +85,26 @@ def approvers(cfg) -> set[str]:
     return users or {owner.lower()}
 
 
+# 다른 낱말의 앞부분이 될 수 있는 짧은 말은 정확히 그 말일 때만 인정 ('네이버…', '예약…', '노출…'이 잡히지 않게)
+EXACT_ONLY = {"네", "예", "no", "ok", "yes", "ㅇㅇ", "ㅇㅋ"}
+
+
+def _matches(token: str, word: str) -> bool:
+    w = word.lower()
+    if w in EXACT_ONLY:
+        return token in (w, w + "요", w + "!")
+    return token.startswith(w)
+
+
 def classify(text: str) -> str | None:
     t = (text or "").strip().lower()
-    first = re.split(r"[\s,.!]+", t)[0] if t else ""
-    for w in APPROVE_WORDS:
-        if first.startswith(w.lower()):
-            return "approve"
-    for w in REJECT_WORDS:
-        if first.startswith(w.lower()):
-            return "reject"
+    first = re.split(r"[\s,.!?~]+", t)[0] if t else ""
+    if not first:
+        return None
+    if any(_matches(first, w) for w in REJECT_WORDS):   # 거절을 먼저 확인 (애매하면 바꾸지 않는 쪽)
+        return "reject"
+    if any(_matches(first, w) for w in APPROVE_WORDS):
+        return "approve"
     return None
 
 

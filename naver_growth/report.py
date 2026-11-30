@@ -362,3 +362,87 @@ def build_markdown(cfg, db, today: date | None = None) -> str:
         out += [f"| {p['headline']} | {STATUS_KO.get(p['status'], p['status'])} |" for p in done]
     out += ["", "<sub>이 이슈는 매주 월요일 오후 1시와 승인 처리 때 갱신됩니다. 닫아도 다음 실행 때 다시 열립니다.</sub>"]
     return "\n".join(out)
+
+
+def build_weekly_markdown(cfg, db, today: date | None = None, owner: str = "") -> str:
+    """매주 월요일 주간 리포트 (GitHub 이슈, 휴대폰 알림용). 숫자는 네이버 검색광고 키워드 통계 합계."""
+    from .creative import past_tests
+    today = today or date.today()
+    w1, w2 = (today - timedelta(days=7)).isoformat(), (today - timedelta(days=14)).isoformat()
+    rows = db.daily_totals(w2, "keyword")
+    cur = [r for r in rows if r["stat_date"] >= w1]
+    prev = [r for r in rows if r["stat_date"] < w1]
+
+    def agg(rs, k):
+        return sum((r[k] or 0) for r in rs)
+
+    def line(name, a, b, fmt):
+        d = f" ({'▲' if a >= b else '▼'}{abs(a - b) / b:.0%})" if b else ""
+        return f"| {name} | {fmt(a)} | {fmt(b)} | {d.strip(' ()') or '-'} |"
+
+    ci, pi = agg(cur, "imp"), agg(prev, "imp")
+    cc, pc = agg(cur, "clk"), agg(prev, "clk")
+    cs, ps = agg(cur, "cost"), agg(prev, "cost")
+    cv, pv = agg(cur, "conv"), agg(prev, "conv")
+    out = [f"{('@' + owner + ' ') if owner else ''}지난주 광고 정리입니다. 승인할 것이 있으면 아래 링크에서 댓글로 `승인`/`거절` 해주세요.",
+           "", f"## 📈 {cfg.get('business.name', '')} 주간 리포트 ({(today - timedelta(days=7)):%m/%d}~{(today - timedelta(days=1)):%m/%d})",
+           "", "| 항목 | 지난 7일 | 그 전 7일 | 변화 |", "|---|---|---|---|",
+           line("노출", ci, pi, lambda x: f"{int(x):,}"),
+           line("클릭", cc, pc, lambda x: f"{int(x):,}"),
+           f"| 클릭률 | {cc / ci:.2%} | {(pc / pi if pi else 0):.2%} | - |" if ci else "| 클릭률 | - | - | - |",
+           line("광고비", cs, ps, won),
+           line("전환", cv, pv, lambda x: f"{x:,.0f}")]
+
+    changed = [p for p in db.proposals(["live", "applied", "rejected", "failed", "naver_rejected"], limit=50)
+               if (p["decided_at"] or "") >= w1]
+    out += ["", "### 🔧 지난주 바뀐 것"]
+    if changed:
+        from .approvals import STATUS_KO
+        for p in changed:
+            kind = "키워드 끄기" if (p["kind"] or "") == "keyword_pause" else "소재"
+            out.append(f"- [{kind}] **{p['headline']}** — {STATUS_KO.get(p['status'], p['status'])}")
+    else:
+        out.append("- 없음")
+
+    out += ["", "### 🧪 소재 실험 결과"]
+    any_test = False
+    for g in managed_adgroups(cfg):
+        for t in past_tests(cfg, db, g["id"], today):
+            if "거절" in t["result"]:
+                continue
+            any_test = True
+            out.append(f"- **{t['text']}** → {t['result']}" + (f"  \n  <sub>시험한 것: {t.get('hypothesis')}</sub>" if t.get("hypothesis") else ""))
+    if not any_test:
+        out.append("- 아직 결과 없음")
+
+    out += ["", "### 🔑 키워드 노출 TOP 5 (최근 7일)", "| 키워드 | 노출 | 클릭 | 클릭률 |", "|---|---|---|---|"]
+    kws = []
+    for g in managed_adgroups(cfg):
+        for k in db.entities("keyword", g["id"]):
+            if k["status"] != "active":
+                continue
+            s = db.stats_window(k["entity_id"], w1)
+            kws.append((int(s["imp"]), int(s["clk"]), k["label"]))
+    for imp, clk, label in sorted(kws, reverse=True)[:5]:
+        out.append(f"| {label} | {imp:,} | {clk} | {clk / imp:.2%} |" if imp else f"| {label} | 0 | 0 | - |")
+
+    pend = db.proposals(["pending"])
+    out += ["", f"### ✋ 이번 주 승인할 것 ({len(pend)}건)"]
+    for p in pend:
+        n = db.kv_get(f"gh_issue:{p['id']}")
+        kind = "키워드 끄기" if (p["kind"] or "") == "keyword_pause" else "소재 교체"
+        ref = f"#{n}" if n else f"제안 {p['id']}"
+        out.append(f"- {ref} [{kind}] **{p['headline']}**" + ("" if kind == "키워드 끄기" else f" / {p['description']}"))
+    if not pend:
+        out.append("- 없음 — 지금 소재들이 데이터를 쌓는 중입니다")
+
+    tips = []
+    conv28 = sum((r["conv"] or 0) for r in db.daily_totals((today - timedelta(days=28)).isoformat(), "keyword"))
+    if conv28 == 0:
+        tips.append("최근 4주 전환이 0건입니다. 네이버 광고에 **전환추적**(예약·전화 문의 측정)이 설치돼 있지 않을 수 있습니다. "
+                    "설치하면 '클릭'이 아니라 '실제 문의' 기준으로 소재·키워드를 판단할 수 있습니다. "
+                    "(네이버 광고관리 > 도구 메뉴에서 설정, 메뉴 이름은 다를 수 있음)")
+    if tips:
+        out += ["", "### 💡 참고"] + [f"- {t}" for t in tips]
+    out += ["", "<sub>입찰가는 바꾸지 않습니다 · 모든 변경은 승인 후에만 반영됩니다</sub>"]
+    return "\n".join(out)

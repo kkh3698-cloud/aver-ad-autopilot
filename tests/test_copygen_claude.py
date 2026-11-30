@@ -40,7 +40,8 @@ def test_claude_variants_parsed_and_validated(tmp_path, monkeypatch):
             self.beta = types.SimpleNamespace(messages=FakeMessages())
 
     monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=FakeClient))
-    ok, rejected, patterns = copygen.generate(cfg, "커트", [], [], set(), n=3, refs=refs)
+    past = [{"text": "헬스 처음이라 막막하면 / ...", "result": "그룹 평균보다 높음"}]
+    ok, rejected, patterns = copygen.generate(cfg, "커트", [], [], set(), n=3, refs=refs, past=past)
 
     assert captured["model"] == "claude-opus-5-5"
     assert captured["output_config"]["format"]["type"] == "json_schema"
@@ -51,5 +52,7 @@ def test_claude_variants_parsed_and_validated(tmp_path, monkeypatch):
     assert any("연속 일치" in r for r in rejected)          # 원문 베낀 문구 탈락
     user_msg = captured["messages"][0]["content"]
     assert "<reference_content>" in user_msg and "퇴근 후 1시간" in user_msg
+    assert "past_tests" in user_msg and "그룹 평균보다 높음" in user_msg   # 지난 실험 결과 전달
+    assert "past_tests" in captured["system"]
     assert any("금지어" in r for r in rejected) and any("제목" in r for r in rejected)
     assert len(ok) <= 3

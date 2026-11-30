@@ -132,6 +132,28 @@ def pause_ad(cfg, client, db, adgroup_id: str, ad_id: str, label: str, ref: str)
     return "중지됨"
 
 
+def pause_keyword(cfg, client, db, adgroup_id: str, keyword_id: str, ref: str) -> str:
+    """키워드 끄기 (승인된 제안만). 입찰가는 그대로."""
+    check_guards(cfg, db)
+    kws = client.list_keywords(adgroup_id)
+    kw = next((x for x in kws if x["nccKeywordId"] == keyword_id), None)
+    if not kw:
+        raise StaleError("키워드를 찾을 수 없음(이미 삭제?)")
+    if kw.get("userLock"):
+        raise StaleError("이미 꺼진 키워드")
+    active = [x for x in kws if not x.get("userLock")]
+    floor = cfg.get("keywords_policy.min_active_keywords", 10)
+    if len(active) - 1 < floor:
+        raise StaleError(f"끄면 켜진 키워드가 {floor}개 미만이 됨")
+    if cfg.dry_run:
+        db.log_action(ref, "pause_keyword", keyword_id, {"keyword": kw.get("keyword")}, "", "dry_run", "dry_run=true")
+        return "dry_run"
+    client.set_keyword_lock(kw, True)
+    db.upsert_entity(keyword_id, "keyword", adgroup_id, kw.get("keyword", ""), "paused", bid=kw.get("bidAmt"))
+    db.log_action(ref, "pause_keyword", keyword_id, {"keyword": kw.get("keyword")}, "", "applied", "키워드 끔")
+    return "키워드 끔"
+
+
 # ---------------------------------------------------------------------------
 # 입찰 계획 실행 (ads.bidding.enabled=true 일 때만 의미 있음)
 # ---------------------------------------------------------------------------

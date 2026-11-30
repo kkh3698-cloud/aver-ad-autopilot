@@ -136,6 +136,11 @@ class FakeAdsClient:
         self._save()
         return self._public(self.state["ads"][aid])
 
+    def set_keyword_lock(self, kw: dict, locked: bool):
+        self.state["keywords"][kw["nccKeywordId"]]["userLock"] = locked
+        self._save()
+        return [kw]
+
     def set_keyword_bid(self, kw: dict, bid: int):
         if not self.allow_bid_changes:
             raise RuntimeError("입찰 변경 차단됨 (ads.bidding.enabled=false)")

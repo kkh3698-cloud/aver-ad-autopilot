@@ -191,3 +191,26 @@ def test_hourly_check_finishes_swap_without_weekly_run(gh_env, monkeypatch):
     assert db.proposal(rep)["status"] == "live"
     assert c2.state["ads"][loser]["userLock"] is True
     assert fake.issues[_issue(db, rep)]["state"] == "closed"
+
+
+def test_weekly_report_once_per_day_and_keyword_issue(gh_env):
+    from naver_growth.keywords import keyword_proposals
+    from naver_growth.report import build_weekly_markdown
+    cfg, db, client, ids, fake = gh_env
+    md_fn = lambda owner: build_weekly_markdown(cfg, db, owner=owner)
+    n1 = github_ops.post_weekly_report(cfg, db, md_fn)
+    assert n1 and github_ops.post_weekly_report(cfg, db, md_fn) is None     # 같은 날 두 번 안 올림
+    body = fake.issues[int(n1)]["body"]
+    assert "@boss" in body and "주간 리포트" in body and "이번 주 승인할 것" in body and "입찰가는 바꾸지 않습니다" in body
+
+    # 키워드 제안 이슈
+    from datetime import date
+    gid = cfg.raw["_auto_adgroups"][0]["id"]
+    db.upsert_entity("kw-broad", "keyword", gid, "운동", "active", bid=70)
+    db.upsert_stat("kw-broad", "keyword", gid, date.today().isoformat(), 23199, 8, 560, 0, 1.2)
+    cfg.raw["keywords_policy"]["min_active_keywords"] = 1
+    kids, _ = keyword_proposals(cfg, db)
+    github_ops.publish_proposals(cfg, db, kids)
+    n = int(db.kv_get(f"gh_issue:{kids[0]}"))
+    assert "키워드 끄기" in fake.issues[n]["title"] and "키워드" in fake.issues[n]["labels"]
+    assert "입찰가는 바꾸지 않습니다" in fake.issues[n]["body"]

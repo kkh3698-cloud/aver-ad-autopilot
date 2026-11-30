@@ -1,4 +1,5 @@
 import base64
+from datetime import date
 import hashlib
 import hmac
 import json
@@ -357,3 +358,48 @@ def test_naver_rejected_symbols_blocked_before_approval():
     # 실제로 승인·노출 중인 소재 문구는 통과
     assert copygen.validate(v("헬스 처음이라 막막하면", "상담부터 움직임 확인까지 1:1로, 내 몸에 맞는 운동 방법을 배워요", "", ""),
                             15, 45, [], set()) is None
+
+
+def test_keyword_pause_proposal_and_apply(env):
+    """실계정 패턴 재현: '운동' 노출 23,199·클릭 8 → 끄기 제안. 지역 키워드는 제안 안 함. 입찰가 불변."""
+    from naver_growth.keywords import keyword_proposals
+    cfg, db = env
+    client, _ = _prepare(cfg, db, live=True)
+    gid = cfg.raw["_auto_adgroups"][0]["id"]
+    for kid, label, imp, clk in [("kw-broad", "운동", 23199, 8), ("kw-local", "하양운동", 9000, 1)]:
+        db.upsert_entity(kid, "keyword", gid, label, "active", bid=70)
+        db.upsert_stat(kid, "keyword", gid, date.today().isoformat(), imp, clk, clk * 70, 0, 1.2)
+        client.state["keywords"][kid] = {"nccKeywordId": kid, "nccAdgroupId": gid, "keyword": label,
+                                         "bidAmt": 70, "userLock": False}
+    for i in range(12):  # 최소 켜진 키워드 수 충족용
+        k = f"kw-x{i}"
+        client.state["keywords"][k] = {"nccKeywordId": k, "nccAdgroupId": gid, "keyword": f"x{i}", "bidAmt": 70, "userLock": False}
+        db.upsert_entity(k, "keyword", gid, f"x{i}", "active", bid=70)
+    client._save()
+    cfg.raw["keywords_policy"]["protect_contains"] = ["하양"]
+    ids, _ = keyword_proposals(cfg, db)
+    targets = {db.proposal(i)["target_id"] for i in ids}
+    assert "kw-broad" in targets and "kw-local" not in targets
+    pid = next(i for i in ids if db.proposal(i)["target_id"] == "kw-broad")
+    assert keyword_proposals(cfg, db)[0] == [] or "kw-broad" not in {db.proposal(i)["target_id"] for i in keyword_proposals(cfg, db)[0]}
+    approvals.decide(cfg, db, pid, True, "t")
+    approvals.apply_approved(cfg, db, build_client(cfg))
+    st = build_client(cfg).state["keywords"]["kw-broad"]
+    assert db.proposal(pid)["status"] == "live"
+    assert st["userLock"] is True and st["bidAmt"] == 70   # 껐지만 입찰가는 그대로
+
+
+def test_past_tests_summarize_live_and_rejected(env):
+    from naver_growth.creative import past_tests
+    cfg, db = env
+    client, ids = _prepare(cfg, db, live=True)
+    approvals.decide(cfg, db, ids[0], True, "t")
+    approvals.apply_approved(cfg, db, client)
+    db.update_proposal(ids[0], status="live")
+    approvals.decide(cfg, db, ids[1], False, "t")
+    gid = db.proposal(ids[0])["adgroup_id"]
+    res = past_tests(cfg, db, gid, date.today())
+    texts = " ".join(r["result"] for r in res)
+    assert "수집 중" in texts                       # 새 소재는 데이터 쌓이는 중
+    if db.proposal(ids[1])["adgroup_id"] == gid:
+        assert "거절" in texts

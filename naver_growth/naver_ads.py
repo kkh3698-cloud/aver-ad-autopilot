@@ -127,6 +127,11 @@ class NaverAdsClient:
         }
         return self.request("POST", "/ncc/ads", body=body)
 
+    def set_keyword_lock(self, keyword: dict, locked: bool) -> Any:
+        """키워드 ON/OFF. fields=userLock 이라 입찰가 등 다른 값은 바뀌지 않는다."""
+        body = dict(keyword, userLock=locked)
+        return self.request("PUT", "/ncc/keywords", params={"fields": "userLock"}, body=[body])
+
     def set_keyword_bid(self, keyword: dict, bid: int) -> Any:
         if not self.allow_bid_changes:
             raise NaverAdsError("입찰 변경 차단됨 (ads.bidding.enabled=false)")

@@ -113,6 +113,11 @@ class DB:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
+            cols = {r[1] for r in c.execute("PRAGMA table_info(proposals)")}
+            if "kind" not in cols:   # 기존 DB 자동 업그레이드
+                c.execute("ALTER TABLE proposals ADD COLUMN kind TEXT DEFAULT 'creative'")
+            if "target_id" not in cols:
+                c.execute("ALTER TABLE proposals ADD COLUMN target_id TEXT")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:

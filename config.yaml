@@ -64,6 +64,17 @@ ads:
     max_changes_per_day: 30
     kill_switch_file: "STOP"       # 이 파일을 만들면 모든 변경 중지 (touch STOP)
 
+keywords_policy:                   # 키워드 정리 제안 (승인 후에만 끔, 입찰가는 절대 안 바꿈)
+  enabled: true
+  lookback_days: 28
+  broad_min_impressions: 3000      # 노출이 이만큼 이상인데
+  broad_max_ctr: 0.001             # 클릭률이 0.1% 미만이면 '넓은 검색어' 후보
+  noconv_min_clicks: 15            # (전환추적이 있을 때만) 클릭 이만큼 + 전환 0 이면 후보
+  max_new_per_week: 3              # 한 주에 제안하는 키워드 수
+  max_open: 3                      # 동시에 승인 대기 중인 키워드 제안 상한
+  min_active_keywords: 10          # 켜진 키워드가 이 수 밑으로는 안 끔
+  protect_contains: ["하양", "경산", "진량", "영천", "엘핏", "엘피", "근처", "주변"]   # 절대 제안 안 함
+
 approvals:
   channel: github                  # github: 이슈에 👍/👎 로 승인 (무료, 서버 불필요) | telegram | cli
   github_users: []                 # 비우면 저장소 주인만 승인 가능

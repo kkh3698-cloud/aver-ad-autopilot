@@ -43,6 +43,39 @@ def analyze_group(cfg, db, gid: str, today: date) -> dict:
             "metric": "노출당 전환" if objective == "conv_per_imp" else "CTR"}
 
 
+def past_tests(cfg, db, gid: str, today: date) -> list[dict]:
+    """지금까지 이 시스템이 넣은 소재의 실험 결과 (Claude 학습용).
+    같은 기간 광고그룹 평균 클릭률과 비교해 '높음/낮음/판단 이름'을 붙인다."""
+    out = []
+    since = (today - timedelta(days=cfg.get("ads.creative.lookback_days", 14))).isoformat()
+    group = [e for e in db.entities("ad", gid) if e["status"] in ("active", "paused")]
+    tot_imp = sum(db.stats_window(e["entity_id"], since)["imp"] for e in group)
+    tot_clk = sum(db.stats_window(e["entity_id"], since)["clk"] for e in group)
+    avg = tot_clk / tot_imp if tot_imp else 0
+    for p in db.proposals(["live"], gid):
+        if (p["kind"] or "creative") != "creative" or not p["new_ad_id"]:
+            continue
+        s = db.stats_window(p["new_ad_id"], (p["decided_at"] or p["created_at"] or since)[:10])
+        ctr = s["clk"] / s["imp"] if s["imp"] else 0
+        # 그룹 평균 클릭률로 '클릭 5회'가 기대될 만큼 노출이 쌓여야 판단 (클릭이 드문 계정에서 성급한 판정 방지)
+        need = max(cfg.get("ads.creative.min_impressions", 1000), int(5 / avg) if avg else 10**9)
+        if s["imp"] < need:
+            verdict = f"데이터 수집 중 (노출 {int(s['imp']):,} / 판단 기준 {need:,})"
+        elif ctr >= avg * 1.2:
+            verdict = f"그룹 평균보다 높음 (CTR {ctr:.2%} vs 평균 {avg:.2%})"
+        elif ctr <= avg * 0.8:
+            verdict = f"그룹 평균보다 낮음 (CTR {ctr:.2%} vs 평균 {avg:.2%})"
+        else:
+            verdict = f"평균 수준 (CTR {ctr:.2%})"
+        out.append({"text": f"{p['headline']} / {p['description']}", "pattern": p["pattern"],
+                    "hypothesis": p["hypothesis"], "result": verdict})
+    for p in db.proposals(["rejected"], gid)[:5]:
+        if (p["kind"] or "creative") == "creative":
+            out.append({"text": f"{p['headline']} / {p['description']}", "pattern": p["pattern"],
+                        "result": "사장님이 거절함 — 이 방향은 피하세요"})
+    return out
+
+
 def competitor_names(cfg, db) -> list[str]:
     names = list(cfg.get("inspiration.competitor_names", []) or [])
     area_words = {cfg.get("business.area", ""), cfg.get("business.short_name", "")}
@@ -79,7 +112,7 @@ def propose(cfg, db, today: date | None = None) -> tuple[list[int], list[str]]:
         if a["ads"] and not types & TEXT_AD_TYPES:
             notes.append(f"[{gname}] 문구 소재가 아닌 광고그룹({', '.join(t for t in types if t)})이라 건너뜀")
             continue
-        open_props = db.proposals(OPEN, gid)
+        open_props = [x for x in db.proposals(OPEN, gid) if (x["kind"] or "creative") == "creative"]
         targeted = {p["replaces_ad_id"] for p in open_props if p["replaces_ad_id"]}
         free_losers = [r for r in a["losers"] if r.entity_id not in targeted]
         open_adds = sum(1 for p in open_props if not p["replaces_ad_id"] and p["status"] in ("pending", "approved"))
@@ -101,7 +134,7 @@ def propose(cfg, db, today: date | None = None) -> tuple[list[int], list[str]]:
         existing = {tuple(x["label"].split("|", 1)) for x in a["ads"] if "|" in x["label"]}
         existing |= {(p["headline"], p["description"]) for p in db.proposals(adgroup_id=gid)}
         variants, rejected, patterns = copygen.generate(cfg, gname, winners, loser_info, existing, n,
-                                                        refs, banned_extra)
+                                                        refs, banned_extra, past_tests(cfg, db, gid, today))
         notes += [f"[{gname}] 문구 탈락: {x}" for x in rejected]
 
         for i, v in enumerate(variants):

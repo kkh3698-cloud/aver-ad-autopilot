@@ -22,7 +22,7 @@ import requests
 API = "https://api.github.com"
 LABELS = {
     "소재제안": "1d76db", "승인대기": "fbca04", "승인됨": "0e8a16", "거절됨": "cccccc",
-    "검수중": "c5def5", "교체완료": "0e8a16", "실패": "d93f0b", "대시보드": "5319e7",
+    "검수중": "c5def5", "교체완료": "0e8a16", "실패": "d93f0b", "대시보드": "5319e7", "키워드": "bfd4f2", "주간리포트": "0052cc",
 }
 APPROVE_WORDS = ("승인", "ok", "okay", "approve", "yes", "✅", "👍", "ㅇㅋ", "좋아")
 REJECT_WORDS = ("거절", "reject", "no", "❌", "👎", "반려", "취소")
@@ -97,7 +97,28 @@ def classify(text: str) -> str | None:
 
 # ---------------------------------------------------------------------------
 
+def keyword_issue_body(cfg, db, p) -> str:
+    owner = sorted(approvers(cfg))[0]
+    lines = [
+        f"@{owner} 키워드 정리 제안입니다. **아래 댓글창에 `승인` 또는 `거절` 이라고 써주세요.** (1~3분 안에 반영)",
+        "",
+        f"### 끌 키워드: `{p['headline']}`  ({p['adgroup_name']})",
+        "",
+        f"**이유:** {p['reason']}",
+        f"**예상 변화:** {p['pattern']}",
+        f"**기대 효과:** {p['hypothesis']}",
+        "",
+        "<sub>입찰가는 바꾸지 않습니다 · 하양·경산·엘핏 같은 지역·브랜드 키워드는 제안하지 않습니다 · "
+        "되돌리려면 네이버 광고관리에서 키워드를 다시 ON 하면 됩니다</sub>",
+    ]
+    if cfg.dry_run:
+        lines.append("<sub>⚠️ 현재 연습 모드(dry_run) — 승인해도 실제 광고는 바뀌지 않습니다.</sub>")
+    return "\n".join(lines)
+
+
 def issue_body(cfg, db, p) -> str:
+    if (p["kind"] or "creative") == "keyword_pause":
+        return keyword_issue_body(cfg, db, p)
     owner = sorted(approvers(cfg))[0]
     refs = db.inspirations_by_ids(json.loads(p["inspiration_ids"] or "[]"))
     ref_md = "\n".join(f"- [{r['title'][:60]}]({r['url']}) — {r['source']}, {r['metric_label']}" for r in refs[:4])
@@ -136,8 +157,11 @@ def publish_proposals(cfg, db, ids: list[int]) -> list[str]:
         if db.kv_get(f"gh_issue:{pid}"):
             continue
         p = db.proposal(pid)
-        title = f"[승인요청 #{pid}] {p['adgroup_name']} · {p['headline']}"
-        n = gh.create_issue(title, issue_body(cfg, db, p), ["소재제안", "승인대기"])
+        is_kw = (p["kind"] or "creative") == "keyword_pause"
+        title = (f"[승인요청 #{pid}] 키워드 끄기 · {p['headline']}" if is_kw
+                 else f"[승인요청 #{pid}] {p['adgroup_name']} · {p['headline']}")
+        labels = ["소재제안", "승인대기"] + (["키워드"] if is_kw else [])
+        n = gh.create_issue(title, issue_body(cfg, db, p), labels)
         db.kv_set(f"gh_issue:{pid}", str(n))
         db.kv_set(f"gh_status:{pid}", "pending")
         out.append(f"#{pid} → GitHub 이슈 #{n}")
@@ -219,11 +243,14 @@ def sync_states(cfg, db, gh: GitHub | None = None) -> list[str]:
         if db.kv_get(f"gh_status:{p['id']}") == key or status == "pending":
             continue
         label, msg = STATUS_MSG.get(status, ("실패", status))
+        is_kw = (p["kind"] or "creative") == "keyword_pause"
+        if is_kw and status == "live":
+            label, msg = "교체완료", "✅ 키워드를 껐습니다. {note}"
         if dry_hold:
             label, msg = "승인됨", "✅ 승인 확인. 단, **연습 모드(dry_run)** 라 실제 광고는 바꾸지 않았습니다."
         try:
             gh.comment(int(n), msg.format(note=p["note"] or ""))
-            fields = {"labels": ["소재제안", label]}
+            fields = {"labels": ["소재제안", label] + (["키워드"] if is_kw else [])}
             if status in TERMINAL or dry_hold:
                 fields["state"] = "closed"
             gh.update_issue(int(n), **fields)
@@ -232,6 +259,22 @@ def sync_states(cfg, db, gh: GitHub | None = None) -> list[str]:
         except Exception as e:
             out.append(f"이슈 #{n} 갱신 실패: {e}")
     return out
+
+
+def post_weekly_report(cfg, db, markdown_fn) -> str | None:
+    """매주 1번 주간 리포트 이슈 (같은 날 두 번 안 올림). 지난 리포트는 닫는다."""
+    from datetime import date as _date
+    today = _date.today().isoformat()
+    if db.kv_get("weekly_report_date") == today:
+        return None
+    gh = client_from_env()
+    gh.ensure_labels()
+    for old in gh.open_issues("주간리포트"):
+        gh.update_issue(old["number"], state="closed")
+    owner = sorted(approvers(cfg))[0]
+    n = gh.create_issue(f"📈 주간 광고 리포트 ({_date.today():%m/%d})", markdown_fn(owner), ["주간리포트"])
+    db.kv_set("weekly_report_date", today)
+    return str(n)
 
 
 def update_dashboard(cfg, db, markdown: str) -> str:

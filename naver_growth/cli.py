@@ -57,7 +57,10 @@ def cmd_propose(cfg, db, args):
     from .approvals import notify_new
     from .creative import propose
     ids, notes = propose(cfg, db)
-    print(f"[propose] 새 승인 요청 {len(ids)}건")
+    from .keywords import keyword_proposals
+    kw_ids, kw_notes = keyword_proposals(cfg, db)
+    ids, notes = ids + kw_ids, notes + kw_notes
+    print(f"[propose] 새 승인 요청 {len(ids)}건 (소재 {len(ids) - len(kw_ids)}, 키워드 {len(kw_ids)})")
     for n in notes:
         print(f"  ※ {n}")
     notify_new(cfg, db, ids)
@@ -187,6 +190,9 @@ def cmd_run(cfg, db, args):
             md = ("### 🔧 설정 확인 필요\n" + "\n".join(f"- {x}" for x in problems + errs)
                   + "\n\n" + md)
         step("대시보드", lambda: github_ops.update_dashboard(cfg, db, md))
+        from .report import build_weekly_markdown
+        step("주간 리포트", lambda: github_ops.post_weekly_report(
+            cfg, db, lambda owner: build_weekly_markdown(cfg, db, owner=owner)))
     summary = [f"새 승인 요청 {len(ids)}건"] + problems + lines + notes[:3] + ([f"리포트: {path}"] if path else [])
     notify.send(cfg, "네이버 광고 소재 오토파일럿", summary)
 

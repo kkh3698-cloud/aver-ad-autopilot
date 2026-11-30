@@ -114,6 +114,25 @@ def apply_approved(cfg, db, client) -> list[str]:
                           note="연습 모드에서 승인된 건이라 실제로는 만들지 않았습니다")
             out.append(f"#{p['id']} 연습 모드 승인분 — 실제 반영 안 함")
             continue
+        if (p["kind"] or "creative") == "keyword_pause":
+            try:
+                res = executor.pause_keyword(cfg, client, db, p["adgroup_id"], p["target_id"], _ref(p["id"]))
+            except executor.Blocked as e:
+                out.append(f"#{p['id']} 보류 — {e}")
+                continue
+            except Exception as e:
+                db.update_proposal(p["id"], status="failed", note=str(e)[:300])
+                out.append(f"#{p['id']} 실패 — {str(e)[:120]}")
+                continue
+            if res == "dry_run":
+                db.update_proposal(p["id"], note="dry_run — dry_run=false 로 바꾸면 다음 실행 때 반영")
+                out.append(f"#{p['id']} dry_run (키워드 그대로)")
+                continue
+            db.transition(p["id"], "approved", status="live",
+                          note="되돌리려면 네이버 광고관리에서 이 키워드를 다시 ON 하세요")
+            out.append(f"#{p['id']} 키워드 끔: {p['headline']}")
+            done += 1
+            continue
         # 실행 직전 재검증 (DB 를 손으로 고쳤거나 설정이 바뀐 경우 대비)
         refs = [f"{r['title']} {r['snippet']}" for r in refs_all
                 if r["id"] in json.loads(p["inspiration_ids"] or "[]")]

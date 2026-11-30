@@ -125,6 +125,8 @@ SYSTEM = """당신은 한국 로컬 비즈니스의 네이버 파워링크 광�
 2. 그 패턴을 우리 업체(brand_notes 에 있는 사실만)에 적용해 새 광고 문구를 쓰세요.
    - 각 문구는 패턴 하나에 집중하고, hypothesis 에 "무엇을 시험하는지"를 한 문장으로.
    - 현재 승자 소재가 있으면 그것과 다른 패턴을 시험하세요. 패자 소재와 같은 방향은 피하세요.
+   - past_tests 에 이전 실험 결과가 있으면: '평균보다 높음' 방향은 한 단계 발전시키고,
+     '낮음'이거나 '사장님이 거절함'인 방향은 피하세요. '수집 중'은 아직 판단하지 마세요.
 
 반드시 지킬 것:
 - 제목 {hmax}자 이내, 설명 {dmax}자 이내(공백 포함).
@@ -135,7 +137,7 @@ SYSTEM = """당신은 한국 로컬 비즈니스의 네이버 파워링크 광�
 
 
 def _claude_variants(cfg, adgroup_name: str, winners: list[dict], losers: list[dict],
-                     refs: list[dict], n: int) -> tuple[list[Variant], list[dict]]:
+                     refs: list[dict], n: int, past: list[dict] | None = None) -> tuple[list[Variant], list[dict]]:
     import anthropic  # 지연 import: 템플릿만 쓰는 사용자는 설치 불필요
 
     hmax = cfg.get("ads.creative.headline_max", 15)
@@ -152,6 +154,7 @@ def _claude_variants(cfg, adgroup_name: str, winners: list[dict], losers: list[d
         "adgroup": adgroup_name,
         "current_winners": winners,
         "current_losers": losers,
+        "past_tests": past or [],
         "count": n,
     }
     resp = client.beta.messages.create(
@@ -187,7 +190,7 @@ def _template_variants(cfg, n: int) -> list[Variant]:
 
 def generate(cfg, adgroup_name: str, winners: list[dict], losers: list[dict],
              existing: set[tuple[str, str]], n: int, refs: list[dict] | None = None,
-             extra_banned: list[str] | None = None) -> tuple[list[Variant], list[str], list[dict]]:
+             extra_banned: list[str] | None = None, past: list[dict] | None = None) -> tuple[list[Variant], list[str], list[dict]]:
     """(검증 통과 소재 n개 이하, 탈락 사유, 추출된 패턴) 반환."""
     refs = refs or []
     hmax = cfg.get("ads.creative.headline_max", 15)
@@ -201,7 +204,7 @@ def generate(cfg, adgroup_name: str, winners: list[dict], losers: list[dict],
     provider = cfg.get("copygen.provider", "auto")  # auto: Claude 키가 있으면 Claude, 없으면 무료 템플릿
     if provider in ("claude", "auto") and not cfg.demo and cfg.secrets.get("ANTHROPIC_API_KEY"):
         try:
-            candidates, patterns = _claude_variants(cfg, adgroup_name, winners, losers, refs, n + 3)
+            candidates, patterns = _claude_variants(cfg, adgroup_name, winners, losers, refs, n + 3, past)
         except Exception as e:
             rejected.append(f"Claude 생성 실패, 템플릿으로 대체: {e}")
     elif cfg.demo:

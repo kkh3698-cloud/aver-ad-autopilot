@@ -120,3 +120,35 @@ def test_issue_body_shows_review_and_photo(cfg_db, monkeypatch):
     body = github_ops.issue_body(cfg, db, db.proposal(pid))
     assert "사전 점검" in body and "🟡 보통" in body and "~~하양 PT 무료 / 무료로 PT~~" in body
     assert "https://github.com/boss/ads/blob/main/photos/gym.jpg?raw=true" in body
+
+
+def test_generated_card_image_for_proposal(cfg_db, monkeypatch):
+    from PIL import Image
+    from naver_growth import github_ops, imagegen
+    cfg, db = cfg_db
+    cfg.secrets["ANTHROPIC_API_KEY"] = "x"
+    spec = {"headline": "하양 최고 PT", "subline": "한 달 10kg 감량", "badge": "등록 전 무료 체험",
+            "palette": "navy", "icon": "play", "reason": "영상 피드백 강조"}
+    _fake_anthropic(monkeypatch, spec, {})
+    pid = db.add_proposal(adgroup_id="g", adgroup_name="파워링크", headline="수업 후 운동 영상 제공",
+                          description="혼자 운동할 때도 영상과 피드백을 드려요", hypothesis="h", reason="r", source="claude")
+    info = imagegen.make_for_proposal(cfg, db, pid, cfg.get("copygen.banned_words"))
+    img = Image.open(cfg.db_path.parent / info["path"])
+    assert img.size == (1200, 1200)
+    # 금지어(최고)·감량 수치(kg)가 든 카드 문구는 버리고, 이미 점검을 통과한 소재 문구로 통째로 대체
+    assert info["spec"]["headline"] == "수업 후 운동 영상 제공"[:12]
+    assert info["spec"]["subline"] == "혼자 운동할 때도 영상과 피드백을 드려요"[:22]
+    assert "최고" not in json.dumps(info) and "kg" not in json.dumps(info)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "boss/ads")
+    monkeypatch.setenv("GITHUB_REPOSITORY_OWNER", "boss")
+    body = github_ops.issue_body(cfg, db, db.proposal(pid))
+    assert "실제 매장 사진 아님" in body
+    assert f"https://github.com/boss/ads/blob/autopilot-data/creatives/proposal-{pid}.png?raw=true" in body
+
+
+def test_image_size_follows_existing_extension(cfg_db):
+    from naver_growth import imagegen
+    cfg, db = cfg_db
+    db.kv_set("ad_extensions:g", json.dumps([{"type": "POWER_LINK_IMAGE", "width": 1200, "height": 628}]))
+    assert imagegen.image_size(db, "g") == (1200, 628)
+    assert imagegen.image_size(db, "other") == (1200, 1200)

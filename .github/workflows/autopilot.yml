@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
+      - name: 한국어 글꼴 설치 (광고 이미지 생성용)
+        run: sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
       - run: python -m naver_growth run
         env:
           NAVER_AD_API_KEY: ${{ secrets.NAVER_AD_API_KEY }}

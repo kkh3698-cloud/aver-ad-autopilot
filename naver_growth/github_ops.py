@@ -172,10 +172,17 @@ def issue_body(cfg, db, p) -> str:
         ph = None
     if ph:
         repo = os.environ.get("GITHUB_REPOSITORY", "")
-        lines += ["", "### 🖼 추천 사진 (이미지형 확장소재용)",
-                  f"![추천 사진](https://github.com/{repo}/blob/main/{ph['path']}?raw=true)",
-                  f"<sub>{ph['path']} — {ph.get('reason') or ph.get('description', '')}</sub>",
-                  "<sub>사진 자동 등록은 아직 준비 중이라, 지금은 추천만 합니다.</sub>"]
+        if ph.get("generated"):
+            lines += ["", "### 🎨 광고 이미지 (AI가 만든 그래픽 카드 · 실제 매장 사진 아님)",
+                      f"![광고 이미지](https://github.com/{repo}/blob/autopilot-data/{ph['path']}?raw=true)",
+                      f"<sub>{ph.get('reason', '')}</sub>",
+                      "<sub>네이버 이미지 확장소재로 쓰려면: 이미지를 길게 눌러 저장 → 네이버 광고관리 > 확장소재 > 이미지에서 교체. "
+                      "자동 등록은 아직 준비 중입니다. 실제 매장 사진(photos 폴더)이 있으면 사진을 우선 추천합니다.</sub>"]
+        else:
+            lines += ["", "### 🖼 추천 사진 (이미지형 확장소재용)",
+                      f"![추천 사진](https://github.com/{repo}/blob/main/{ph['path']}?raw=true)",
+                      f"<sub>{ph['path']} — {ph.get('reason') or ph.get('description', '')}</sub>",
+                      "<sub>사진 자동 등록은 아직 준비 중이라, 지금은 추천만 합니다.</sub>"]
     lines += ["", f"**제안 이유:** {p['reason']}", "",
               f"<sub>입찰가는 바꾸지 않습니다 · 응답이 없으면 {cfg.get('approvals.expire_days', 7)}일 뒤 자동 만료</sub>"]
     if cfg.dry_run:

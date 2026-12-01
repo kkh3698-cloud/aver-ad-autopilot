@@ -168,6 +168,13 @@ def propose(cfg, db, today: date | None = None) -> tuple[list[int], list[str]]:
                 if rv.get("photo_id") in by_photo else None,
             )
             new_ids.append(pid)
+            if not rv.get("photo_id") in by_photo and cfg.get("photos.generate", True):
+                # 맞는 실제 사진이 없으면 그래픽 카드 이미지를 만든다 (가짜 매장 사진은 만들지 않음)
+                from .imagegen import make_for_proposal
+                try:
+                    make_for_proposal(cfg, db, pid, list(cfg.get("copygen.banned_words", [])) + banned_extra)
+                except Exception as e:
+                    notes.append(f"[{gname}] #{pid} 이미지 생성 실패: {str(e)[:100]}")
     return new_ids, notes
 
 

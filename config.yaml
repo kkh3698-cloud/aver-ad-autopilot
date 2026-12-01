@@ -153,6 +153,7 @@ photos:                            # 광고 사진 (직접 찍은 매장 사진�
   path: photos                     # 저장소의 photos 폴더에 올리면 자동 평가
   min_quality: 3                   # 1~5 중 이 이상만 추천
   max_new_per_run: 10              # 한 번에 평가할 새 사진 수 (비용 관리)
+  generate: true                   # 맞는 사진이 없으면 그래픽 카드 이미지 자동 생성 (가짜 매장 사진은 만들지 않음)
 
 notify:
   # 비밀값은 .env 의 SLACK_WEBHOOK_URL / TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID

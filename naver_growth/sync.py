@@ -77,7 +77,11 @@ def sync_ads(cfg, db, client, today: date | None = None) -> dict[str, int]:
             exts = [{"type": e.get("type"), "status": e.get("inspectStatus"), "userLock": e.get("userLock"),
                      "keys": sorted(e.keys()),
                      "body_keys": sorted((e.get("adExtension") or {}).keys())
-                     if isinstance(e.get("adExtension"), dict) else []}
+                     if isinstance(e.get("adExtension"), dict) else [],
+                     # 이미지 확장소재는 크기(숫자)만 기록 → 같은 비율로 광고 이미지 생성
+                     **({"width": (e.get("adExtension") or {}).get("imageWidth"),
+                         "height": (e.get("adExtension") or {}).get("imageHeight")}
+                        if e.get("type") == "POWER_LINK_IMAGE" and isinstance(e.get("adExtension"), dict) else {})}
                     for e in client.list_ad_extensions(gid)]
             db.kv_set(f"ad_extensions:{gid}", _json.dumps(exts, ensure_ascii=False))
         except Exception as e:

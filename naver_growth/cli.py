@@ -142,7 +142,7 @@ def setup_problems(cfg) -> list[str]:
     if not (cfg.base_dir / cfg.get("photos.path", "photos")).exists() or not any(
             p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
             for p in (cfg.base_dir / cfg.get("photos.path", "photos")).rglob("*")):
-        out.append("(추천) photos 폴더에 직접 찍은 매장 사진을 올리면, 광고마다 어울리는 사진을 골라 추천합니다")
+        out.append("(선택) 지금은 광고 이미지를 그래픽 카드로 만들어 드립니다. 직접 찍은 매장 사진을 photos 폴더에 올리면 사진을 우선 추천합니다")
     if len((cfg.get("copygen.brand_notes") or "").strip().splitlines()) <= 3:
         out.append("(추천) 광고에 쓸 가게 특징이 적습니다 — 플레이스 설명란 내용을 config.yaml 의 brand_notes 에 추가하면 문구가 좋아집니다")
     return out

@@ -308,7 +308,8 @@ def post_weekly_report(cfg, db, markdown_fn) -> str | None:
     """매주 1번 주간 리포트 이슈 (같은 날 두 번 안 올림). 지난 리포트는 닫는다."""
     from datetime import date as _date
     today = _date.today().isoformat()
-    if db.kv_get("weekly_report_date") == today:
+    last = db.kv_get("weekly_report_date")
+    if last and (_date.today() - _date.fromisoformat(last)).days < 6:   # 수동 실행 때마다 리포트가 쌓이지 않게
         return None
     gh = client_from_env()
     gh.ensure_labels()

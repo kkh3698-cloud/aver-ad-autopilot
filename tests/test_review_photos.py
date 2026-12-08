@@ -136,8 +136,8 @@ def test_generated_card_image_for_proposal(cfg_db, monkeypatch):
     img = Image.open(cfg.db_path.parent / info["path"])
     assert img.size == (1200, 1200)
     # 금지어(최고)·감량 수치(kg)가 든 카드 문구는 버리고, 이미 점검을 통과한 소재 문구로 통째로 대체
-    assert info["spec"]["headline"] == "수업 후 운동 영상 제공"[:12]
-    assert info["spec"]["subline"] == "혼자 운동할 때도 영상과 피드백을 드려요"[:22]
+    assert info["spec"]["headline"] == "수업 후 운동 영상 제공"           # 단어 중간에서 자르지 않음
+    assert info["spec"]["subline"] == "혼자 운동할 때도 영상과 피드백을 드려요"
     assert "최고" not in json.dumps(info) and "kg" not in json.dumps(info)
     monkeypatch.setenv("GITHUB_REPOSITORY", "boss/ads")
     monkeypatch.setenv("GITHUB_REPOSITORY_OWNER", "boss")

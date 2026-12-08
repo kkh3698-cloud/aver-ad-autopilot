@@ -78,7 +78,25 @@ def create_ad(cfg, client, db, adgroup_id: str, headline: str, description: str,
                       "소재 자리가 꽉 차서 교체 대상 소재를 먼저 중지")
         paused_first = loser
     try:
-        res = client.create_text_ad(adgroup_id, headline, description, pc_block, mobile_block)
+        try:
+            res = client.create_text_ad(adgroup_id, headline, description, pc_block, mobile_block)
+        except Exception as e:
+            if '"code":1014' not in str(e):
+                raise
+            # 네이버 광고그룹 소재 개수 한도: 교체면 대상 소재를 먼저 끄고 한 번 더, 추가면 자리 날 때까지 대기
+            loser = next((x for x in live if x["nccAdId"] == replaces_id), None) if replaces_id else None
+            others_active = [x for x in ads if ad_status(x) == "active" and x["nccAdId"] != replaces_id]
+            if paused_first or not loser or len(others_active) < cfg.get("ads.creative.min_active_ads", 2):
+                raise NoRoom("네이버 광고그룹 소재 개수 한도 — 기존 소재가 정리되면 생성") from e
+            client.set_ad_lock(loser, True)
+            h, d = ad_label(loser)
+            db.upsert_entity(loser["nccAdId"], "ad", adgroup_id, f"{h}|{d}", "paused")
+            db.log_action(ref, "pause_ad", loser["nccAdId"], {"label": f"{h}|{d}"}, "", "applied",
+                          "네이버 소재 한도로 교체 대상 소재를 먼저 중지")
+            paused_first = loser
+            res = client.create_text_ad(adgroup_id, headline, description, pc_block, mobile_block)
+    except NoRoom:
+        raise
     except Exception:
         if paused_first:  # 새 소재 등록 실패 → 먼저 끈 소재를 다시 켜서 원상복구
             client.set_ad_lock(paused_first, False)

@@ -32,8 +32,25 @@ def cfg_db(tmp_path):
 def test_palette_follows_place_tone():
     dark = brand_style.extract_palette(_jpeg((25, 24, 22)))
     bright = brand_style.extract_palette(_jpeg((235, 232, 226), (200, 190, 175)))
-    assert dark["fg"] == [255, 255, 255] and sum(dark["bg1"]) < 150        # 어두운 매장 → 어두운 카드
-    assert bright["fg"] == [30, 30, 30] and sum(bright["bg1"]) > 500       # 밝은 매장 → 밝은 카드
+    lum = lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    assert dark["fg"] == [255, 255, 255] and lum(dark["bg1"]) < 80          # 어두운 매장 → 어두운 카드
+    assert bright["fg"] == [30, 30, 30] and lum(bright["bg1"]) > 170        # 밝은 매장 → 밝은 카드
+    for p in (dark, bright):                                                # 강조색은 배경과 확실히 구분
+        assert abs(lum(p["accent"]) - lum(p["bg1"])) >= 60
+
+
+def test_palette_from_real_place_style():
+    """실제 엘핏 대표 사진과 같은 구성(네이비 옷·우드 벽·오렌지 글씨) → 네이비 배경 + 오렌지 제목."""
+    im = Image.new("RGB", (800, 600), (194, 137, 83))            # 우드 벽
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 250, 800, 600], fill=(19, 30, 54))            # 네이비 운동복
+    d.rectangle([60, 300, 300, 560], fill=(9, 7, 8))              # 검은 바지·기구
+    d.rectangle([300, 20, 560, 120], fill=(226, 124, 33))         # 오렌지 '1:1 PT'
+    buf = io.BytesIO(); im.save(buf, "JPEG")
+    p = brand_style.extract_palette(buf.getvalue())
+    r, g, b = p["accent"]
+    assert p["headline_accent"] and r > 170 and r > g > b and b < 90                     # 오렌지 계열
+    assert p["bg1"][2] > p["bg1"][0]                                               # 푸른 계열(네이비)
 
 
 def test_build_uses_place_photo_and_caches(cfg_db):

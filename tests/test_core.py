@@ -418,3 +418,32 @@ def test_keyword_weekly_cap_counts_previous_runs(env):
     first, _ = keyword_proposals(cfg, db)
     second, _ = keyword_proposals(cfg, db)      # 같은 주에 한 번 더 실행
     assert len(first) == 3 and second == []
+
+
+def test_naver_ad_limit_1014_replacement_pauses_then_retries(env):
+    """실계정 오류 재현: 네이버 '소재 개수 한도'(1014) → 교체면 대상 소재를 먼저 끄고 재시도, 추가면 대기."""
+    cfg, db = env
+    client, ids = _prepare(cfg, db, live=True)
+    rep = next(i for i in ids if db.proposal(i)["replaces_ad_id"])
+    loser = db.proposal(rep)["replaces_ad_id"]
+    orig = client.create_text_ad
+    calls = []
+
+    def limited(*a, **k):
+        calls.append(1)
+        if not client.state["ads"][loser]["userLock"]:
+            raise RuntimeError('POST /ncc/ads -> 400 {"code":1014,"status":400,"title":"The limit has been exceeded."}')
+        return orig(*a, **k)
+    client.create_text_ad = limited
+    approvals.decide(cfg, db, rep, True, "t")
+    approvals.apply_approved(cfg, db, client)
+    assert db.proposal(rep)["status"] == "applied" and len(calls) == 2
+    assert build_client(cfg).state["ads"][loser]["userLock"] is True
+
+    add = next((i for i in ids if not db.proposal(i)["replaces_ad_id"]), None)
+    if add:
+        client.create_text_ad = lambda *a, **k: (_ for _ in ()).throw(
+            RuntimeError('400 {"code":1014,"title":"The limit has been exceeded."}'))
+        approvals.decide(cfg, db, add, True, "t")
+        approvals.apply_approved(cfg, db, client)
+        assert db.proposal(add)["status"] == "approved"      # 실패가 아니라 자리 날 때까지 대기

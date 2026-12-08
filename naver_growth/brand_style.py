@@ -20,6 +20,8 @@ from pathlib import Path
 
 import requests
 
+STYLE_VERSION = 2   # 색 추출 방식이 바뀌면 올림 → 저장된 스타일을 다시 계산
+
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
       "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
 
@@ -95,31 +97,39 @@ def _shift(c, f):
 
 
 def extract_palette(image_bytes: bytes) -> dict:
-    """주요 색 6개 → 카드 색상표 (배경 2색 + 글자색 + 강조색)."""
+    """주요 색 12개 → 카드 색상표 (배경 2색 + 글자색 + 강조색 + 제목 강조 여부).
+    강조색은 면적보다 '선명함' 우선 (작은 오렌지 로고·글씨가 브랜드 색인 경우가 많아서)."""
     from PIL import Image
     im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     im.thumbnail((200, 200))
-    q = im.quantize(colors=6, method=Image.Quantize.MEDIANCUT)
-    pal = q.getpalette()[:18]
+    q = im.quantize(colors=12, method=Image.Quantize.MEDIANCUT)
+    pal = q.getpalette()
     counts = sorted(q.getcolors(), reverse=True)
-    colors = [tuple(pal[i * 3:i * 3 + 3]) for _, i in counts]
-    main = colors[0]
-    dark = min(colors[:4], key=_lum)
+    total = sum(n for n, _ in counts)
+    colors = [(tuple(pal[i * 3:i * 3 + 3]), n / total) for n, i in counts]
 
-    def sat(c):
-        return colorsys.rgb_to_hsv(*(v / 255 for v in c))[1]
+    def hsv(c):
+        return colorsys.rgb_to_hsv(*(v / 255 for v in c))
 
-    accent = max(colors, key=lambda c: sat(c) * (0.5 + abs(_lum(c) - _lum(dark)) / 255))
-    if sat(accent) < 0.25:  # 무채색 공간이면 따뜻한 포인트색 (조명·우드 톤에 무난)
+    # 강조색: 면적 3% 이상 중 채도×밝기 최대
+    vivid = [(c, f) for c, f in colors if f >= 0.03]
+    accent = max(vivid, key=lambda cf: hsv(cf[0])[1] * hsv(cf[0])[2])[0]
+    headline_accent = hsv(accent)[1] >= 0.6 and hsv(accent)[2] >= 0.6
+    if hsv(accent)[1] < 0.25:      # 무채색 공간이면 따뜻한 포인트색
         accent = (214, 160, 92)
-    if _lum(main) < 110:   # 어두운 공간 → 어두운 카드
-        bg1, bg2, fg = _shift(dark, 0.8), _shift(main, 1.05), (255, 255, 255)
-    else:                  # 밝은 공간 → 밝은 카드
+    main = colors[0][0]
+    darks = [(c, f) for c, f in colors if hsv(c)[2] < 0.4]
+    if darks and sum(f for _, f in darks) >= 0.15:   # 어두운 색이 꽤 있으면 → 어두운 카드 (채도 있는 어두운 색 우선: 네이비 등)
+        dark = max(darks, key=lambda cf: (hsv(cf[0])[1] ** 2 + 0.05) * cf[1])[0]
+        bg1, bg2, fg = _shift(dark, 0.85), _shift(dark, 1.45), (255, 255, 255)
+    else:                                              # 밝은 공간 → 밝은 카드
         bg1, bg2, fg = _shift(main, 1.04), _shift(main, 0.94), (30, 30, 30)
     if abs(_lum(accent) - _lum(bg1)) < 60:
         accent = _shift(accent, 1.4) if _lum(bg1) < 128 else _shift(accent, 0.6)
+    if abs(_lum(accent) - _lum(bg1)) < 70:   # 그래도 배경과 비슷하면 읽히는 포인트색으로
+        accent, headline_accent = ((230, 170, 100) if _lum(bg1) < 128 else (150, 90, 40)), False
     return {"bg1": list(bg1), "bg2": list(bg2), "fg": list(fg), "accent": list(accent),
-            "swatches": ["#%02x%02x%02x" % c for c in colors]}
+            "headline_accent": headline_accent, "swatches": ["#%02x%02x%02x" % c for c, _ in colors]}
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +164,8 @@ def build(cfg, db, force: bool = False, fetcher=None, mood_fn=None) -> list[str]
     """스타일 갱신. 30일이 지났거나 기준 사진이 바뀌었거나 force 면 다시 분석."""
     import hashlib
     cur = get(db)
+    if cur and cur.get("version") != STYLE_VERSION:
+        force = True
     src = _from_repo(cfg)
     if not src and cfg.get("business.place_id") and not cfg.demo:
         if not force and cur and (datetime.now() - datetime.fromisoformat(cur["updated_at"])).days < 30:
@@ -168,7 +180,7 @@ def build(cfg, db, force: bool = False, fetcher=None, mood_fn=None) -> list[str]
     out_path = cfg.db_path.parent / "brand" / "reference.jpg"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(data)
-    style = {"hash": h, "origin": origin, "image": "brand/reference.jpg",
+    style = {"version": STYLE_VERSION, "hash": h, "origin": origin, "image": "brand/reference.jpg",
              "palette": extract_palette(data), "updated_at": datetime.now().isoformat(timespec="seconds")}
     mood = None
     if mood_fn or (cfg.secrets.get("ANTHROPIC_API_KEY") and not cfg.demo):

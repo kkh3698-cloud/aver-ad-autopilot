@@ -186,8 +186,9 @@ def render(spec: dict, business: str, out: Path, size: tuple[int, int] = (1200, 
            palette: dict | None = None, background: Path | None = None, text_side: str = "left") -> Path:
     from PIL import Image, ImageDraw
     W, H = size
-    pal = {k: tuple(v) for k, v in (palette or PALETTES.get(spec["palette"], PALETTES["green"])).items()
-           if k in ("bg1", "bg2", "fg", "accent")}
+    src = palette or PALETTES.get(spec["palette"], PALETTES["green"])
+    pal = {k: tuple(v) for k, v in src.items() if k in ("bg1", "bg2", "fg", "accent")}
+    headline_color_accent = bool(src.get("headline_accent"))
     pad = int(W * .08)
     unit = min(W, H)
     if background and Path(background).exists():
@@ -237,8 +238,8 @@ def render(spec: dict, business: str, out: Path, size: tuple[int, int] = (1200, 
         badge_fg = (20, 20, 20) if acc_lum > 150 else (255, 255, 255)   # 배지 글자는 밝기 대비로 자동 선택
         d.text((pad + bh / 2, y + bh / 2), spec["badge"], font=bf, fill=badge_fg, anchor="lm")
         y += int(bh * 1.6)
-    for line in h_lines:
-        d.text((pad, y), line, font=hf, fill=pal["fg"])
+    for line in h_lines:   # 플레이스가 굵은 강조색 제목을 쓰면 같은 방식으로
+        d.text((pad, y), line, font=hf, fill=pal["accent"] if headline_color_accent else pal["fg"])
         y += int(unit * .12 * scale)
     y += int(unit * .02)
     for line in s_lines:
@@ -259,7 +260,9 @@ def image_size(db, adgroup_id: str) -> tuple[int, int]:
     try:
         for e in json.loads(db.kv_get(f"ad_extensions:{adgroup_id}", "[]") or "[]"):
             if e.get("type") == "POWER_LINK_IMAGE" and e.get("width") and e.get("height"):
-                return int(e["width"]), int(e["height"])
+                w, h = int(e["width"]), int(e["height"])
+                k = 1200 / min(w, h)      # 비율은 기존 이미지와 같게, 크기는 선명하게 (짧은 변 1200px)
+                return int(w * k), int(h * k)
     except (ValueError, TypeError):
         pass
     return 1200, 1200

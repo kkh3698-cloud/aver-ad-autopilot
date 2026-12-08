@@ -150,5 +150,5 @@ def test_image_size_follows_existing_extension(cfg_db):
     from naver_growth import imagegen
     cfg, db = cfg_db
     db.kv_set("ad_extensions:g", json.dumps([{"type": "POWER_LINK_IMAGE", "width": 1200, "height": 628}]))
-    assert imagegen.image_size(db, "g") == (1200, 628)
+    assert imagegen.image_size(db, "g") == (2292, 1200)     # 비율은 같게, 짧은 변 1200px
     assert imagegen.image_size(db, "other") == (1200, 1200)

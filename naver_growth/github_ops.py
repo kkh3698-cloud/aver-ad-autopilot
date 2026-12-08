@@ -173,9 +173,12 @@ def issue_body(cfg, db, p) -> str:
     if ph:
         repo = os.environ.get("GITHUB_REPOSITORY", "")
         if ph.get("generated"):
-            lines += ["", "### 🎨 광고 이미지 (AI가 만든 그래픽 카드 · 실제 매장 사진 아님)",
+            title = {"place_photo": "### 🎨 광고 이미지 (플레이스 대표 사진 + 문구)",
+                     "place_colors": "### 🎨 광고 이미지 (플레이스 색감으로 만든 그래픽 · 실제 매장 사진 아님)"}.get(
+                ph.get("style"), "### 🎨 광고 이미지 (AI가 만든 그래픽 카드 · 실제 매장 사진 아님)")
+            lines += ["", title,
                       f"![광고 이미지](https://github.com/{repo}/blob/autopilot-data/{ph['path']}?raw=true)",
-                      f"<sub>{ph.get('reason', '')}</sub>",
+                      f"<sub>{ph.get('reason', '')}" + (f" · 플레이스 분위기: {ph['mood']}" if ph.get("mood") else "") + "</sub>",
                       "<sub>네이버 이미지 확장소재로 쓰려면: 이미지를 길게 눌러 저장 → 네이버 광고관리 > 확장소재 > 이미지에서 교체. "
                       "자동 등록은 아직 준비 중입니다. 실제 매장 사진(photos 폴더)이 있으면 사진을 우선 추천합니다.</sub>"]
         else:

@@ -46,6 +46,7 @@ PROMPT = """네이버 파워링크 '이미지 확장소재'용 그래픽 카드�
   가격을 쓰면 '신규 회원 전용'을, 무료를 쓰면 '등록 전 체험'을 함께 쓸 수 있을 때만 쓰세요.
 - 의료·치료·교정 효과, 감량 수치, 최상급 표현 금지. 기호는 . , ! ? ' " ( ) - : / % ~ & + 만.
 - palette 와 icon 은 문구 분위기에 맞게 고르고, reason 에 한 문장으로 이유를 쓰세요.
+- 이 업체 플레이스의 분위기: {mood}  — 문구 톤도 이 분위기에 맞추세요 (색은 플레이스 색상표로 자동 적용됩니다).
 <brand_notes>
 {brand_notes}
 </brand_notes>
@@ -65,7 +66,12 @@ def _rule_spec(p) -> dict:
             "palette": "green", "icon": icon, "reason": "문구 그대로 구성 (Claude 디자인 없이)"}
 
 
-def _claude_spec(cfg, p) -> dict:
+def _mood(db) -> str:
+    from .brand_style import get as brand_get
+    return ((brand_get(db) if db is not None else None) or {}).get("mood") or "정보 없음"
+
+
+def _claude_spec(cfg, p, db=None) -> dict:
     import anthropic
     resp = anthropic.Anthropic().messages.create(
         model=cfg.get("copygen.model", "claude-opus-5-5"),
@@ -73,6 +79,7 @@ def _claude_spec(cfg, p) -> dict:
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
         messages=[{"role": "user", "content": PROMPT.format(
             headline=p["headline"], description=p["description"], hypothesis=p["hypothesis"] or "",
+            mood=_mood(db),
             brand_notes=cfg.get("copygen.brand_notes", ""))}],
     )
     if resp.stop_reason in ("refusal", "max_tokens"):
@@ -166,22 +173,51 @@ def _icon(draw, kind: str, cx: int, cy: int, s: int, color, bg):
         draw.line([(cx - s * .18, cy), (cx - s * .04, cy + s * .16), (cx + s * .22, cy - s * .14)], fill=color, width=w)
 
 
-def render(spec: dict, business: str, out: Path, size: tuple[int, int] = (1200, 1200)) -> Path:
+def _cover(img, W: int, H: int):
+    """사진을 W×H 에 꽉 차게 자르기 (가운데 기준)."""
+    iw, ih = img.size
+    s = max(W / iw, H / ih)
+    img = img.resize((int(iw * s) + 1, int(ih * s) + 1))
+    l, t = (img.width - W) // 2, (img.height - H) // 2
+    return img.crop((l, t, l + W, t + H))
+
+
+def render(spec: dict, business: str, out: Path, size: tuple[int, int] = (1200, 1200),
+           palette: dict | None = None, background: Path | None = None, text_side: str = "left") -> Path:
     from PIL import Image, ImageDraw
     W, H = size
-    pal = PALETTES[spec["palette"]]
-    img = Image.new("RGB", (W, H), pal["bg1"])
-    d = ImageDraw.Draw(img)
-    for y in range(H):  # 세로 그라데이션
-        t = y / H
-        d.line([(0, y), (W, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(pal["bg1"], pal["bg2"])))
-    # 장식 원
-    r = int(min(W, H) * .42)
-    d.ellipse([W - r * 1.1, -r * .4, W + r * .9, r * 1.6],
-              fill=tuple(min(255, c + 14) for c in pal["bg2"]) if pal["fg"][0] > 128 else tuple(max(0, c - 10) for c in pal["bg2"]))
+    pal = {k: tuple(v) for k, v in (palette or PALETTES.get(spec["palette"], PALETTES["green"])).items()
+           if k in ("bg1", "bg2", "fg", "accent")}
     pad = int(W * .08)
     unit = min(W, H)
-    _icon(d, spec["icon"], W - pad - int(unit * .16), pad + int(unit * .17), int(unit * .26), pal["accent"], pal["bg1"])
+    if background and Path(background).exists():
+        # 플레이스 대표 사진 배경 + 글 쪽을 어둡게 (글이 잘 읽히도록)
+        img = _cover(Image.open(background).convert("RGB"), W, H)
+        shade = tuple(max(0, int(c * .35)) for c in pal["bg1"])
+        overlay = Image.new("RGBA", (W, H), shade + (0,))
+        od = ImageDraw.Draw(overlay)
+        if text_side == "bottom":
+            for y in range(H):
+                a = int(235 * max(0.0, (y / H - .25) / .75) ** 0.9)
+                od.line([(0, y), (W, y)], fill=shade + (a,))
+        else:
+            for x in range(W):
+                a = int(230 * max(0.0, 1 - x / (W * .85)) ** 0.8)
+                od.line([(x, 0), (x, H)], fill=shade + (a,))
+        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+        pal = dict(pal, fg=(255, 255, 255))
+        d = ImageDraw.Draw(img)
+    else:
+        img = Image.new("RGB", (W, H), pal["bg1"])
+        d = ImageDraw.Draw(img)
+        for y in range(H):  # 세로 그라데이션
+            t = y / H
+            d.line([(0, y), (W, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(pal["bg1"], pal["bg2"])))
+        # 장식 원
+        r = int(min(W, H) * .42)
+        d.ellipse([W - r * 1.1, -r * .4, W + r * .9, r * 1.6],
+                  fill=tuple(min(255, c + 14) for c in pal["bg2"]) if pal["fg"][0] > 128 else tuple(max(0, c - 10) for c in pal["bg2"]))
+        _icon(d, spec["icon"], W - pad - int(unit * .16), pad + int(unit * .17), int(unit * .26), pal["accent"], pal["bg1"])
     footer_top = H - pad - int(unit * .07)
     # 글이 길면 위로 올리고, 그래도 넘치면 글자를 줄인다 (구분선·하단 글과 겹치지 않게)
     for scale in (1.0, .9, .8, .7):
@@ -197,7 +233,9 @@ def render(spec: dict, business: str, out: Path, size: tuple[int, int] = (1200, 
     if spec.get("badge"):
         tw = d.textlength(spec["badge"], font=bf)
         d.rounded_rectangle([pad, y, pad + tw + bh, y + bh], bh // 2, fill=pal["accent"])
-        d.text((pad + bh / 2, y + bh / 2), spec["badge"], font=bf, fill=pal["bg1"], anchor="lm")
+        acc_lum = 0.2126 * pal["accent"][0] + 0.7152 * pal["accent"][1] + 0.0722 * pal["accent"][2]
+        badge_fg = (20, 20, 20) if acc_lum > 150 else (255, 255, 255)   # 배지 글자는 밝기 대비로 자동 선택
+        d.text((pad + bh / 2, y + bh / 2), spec["badge"], font=bf, fill=badge_fg, anchor="lm")
         y += int(bh * 1.6)
     for line in h_lines:
         d.text((pad, y), line, font=hf, fill=pal["fg"])
@@ -234,16 +272,27 @@ def make_for_proposal(cfg, db, pid: int, banned: list[str]) -> dict | None:
         return None
     use_claude = cfg.secrets.get("ANTHROPIC_API_KEY") and not cfg.demo
     try:
-        spec = _claude_spec(cfg, p) if use_claude else _rule_spec(p)
+        spec = _claude_spec(cfg, p, db) if use_claude else _rule_spec(p)
     except Exception:
         spec = _rule_spec(p)
     spec = _safe_spec(cfg, spec, banned)
     if not spec["headline"]:
         spec = _safe_spec(cfg, _rule_spec(p), banned)
+    # 내 플레이스 느낌: 대표 사진의 색상표, 가능하면 대표 사진을 배경으로
+    from .brand_style import get as brand_get
+    style = brand_get(db)
+    palette, background, text_side, style_kind = None, None, "left", "default"
+    if style:
+        palette, style_kind = style["palette"], "place_colors"
+        bg = cfg.db_path.parent / style.get("image", "")
+        if (style.get("layout") == "photo" and style.get("photo_ok") and bg.is_file()
+                and cfg.get("photos.use_place_photo", True)):
+            background, text_side, style_kind = bg, style.get("text_side", "left"), "place_photo"
     rel = f"creatives/proposal-{pid}.png"
     render(spec, f"{cfg.get('business.name', '')} · {cfg.get('business.industry', '')}".strip(" ·"),
-           cfg.db_path.parent / rel, image_size(db, p["adgroup_id"]))
-    info = {"path": rel, "generated": True, "reason": spec.get("reason", ""),
+           cfg.db_path.parent / rel, image_size(db, p["adgroup_id"]), palette, background, text_side)
+    info = {"path": rel, "generated": True, "reason": spec.get("reason", ""), "style": style_kind,
+            "mood": (style or {}).get("mood", ""),
             "spec": {k: spec[k] for k in ("headline", "subline", "badge", "palette", "icon")}}
     db.update_proposal(pid, photo=json.dumps(info, ensure_ascii=False))
     return info

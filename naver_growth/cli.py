@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from .config import load_config
@@ -182,6 +183,8 @@ def cmd_run(cfg, db, args):
     step("인기 콘텐츠 수집", lambda: cmd_inspire(cfg, db, args))
     from . import photos as photo_lib
     lines += step("사진 평가", lambda: photo_lib.scan(cfg, db)) or []
+    from . import brand_style
+    lines += step("플레이스 스타일", lambda: brand_style.build(cfg, db)) or []
     ids, notes = (step("소재 제안", lambda: cmd_propose(cfg, db, args)) if client else None) or ([], [])
     if cfg.get("ads.bidding.enabled", False) and client:
         from .executor import apply_plan
@@ -201,6 +204,14 @@ def cmd_run(cfg, db, args):
             cfg, db, lambda owner: build_weekly_markdown(cfg, db, owner=owner)))
     summary = [f"새 승인 요청 {len(ids)}건"] + problems + lines + notes[:3] + ([f"리포트: {path}"] if path else [])
     notify.send(cfg, "네이버 광고 소재 오토파일럿", summary)
+
+
+def cmd_brand_style(cfg, db, args):
+    """플레이스 스타일(색·분위기) 다시 분석."""
+    from . import brand_style
+    for line in brand_style.build(cfg, db, force=True) or ["변경 없음"]:
+        print(line)
+    print(json.dumps(brand_style.get(db), ensure_ascii=False, indent=1))
 
 
 def cmd_report(cfg, db, args):
@@ -233,7 +244,8 @@ def main(argv: list[str] | None = None) -> None:
         p = sub.add_parser(name, help=f"제안 {'승인 (즉시 소재 생성)' if name == 'approve' else '거절'}")
         p.add_argument("ids", nargs="+", help="제안 번호, 예: 3 5 또는 3,5")
         p.add_argument("--note", default="")
-    sub.add_parser("check-approvals", help="텔레그램 승인 버튼 응답 처리 (cron 용)")
+    sub.add_parser("check-approvals", help="승인 확인 (GitHub 이슈 / 텔레그램)")
+    sub.add_parser("brand-style", help="플레이스 스타일(색·분위기) 다시 분석")
     sub.add_parser("run", help="전체 사이클 1회 (cron 용)")
     sub.add_parser("report", help="HTML 리포트 생성")
     sub.add_parser("demo-seed", help="데모 순위 이력 생성")
@@ -246,7 +258,7 @@ def main(argv: list[str] | None = None) -> None:
     {
         "discover": cmd_discover, "track": cmd_track, "sync": cmd_sync, "inspire": cmd_inspire,
         "propose": cmd_propose, "proposals": cmd_proposals, "approve": cmd_approve, "reject": cmd_reject,
-        "check-approvals": cmd_check_approvals, "run": cmd_run, "report": cmd_report, "demo-seed": cmd_demo_seed,
+        "check-approvals": cmd_check_approvals, "brand-style": cmd_brand_style, "run": cmd_run, "report": cmd_report, "demo-seed": cmd_demo_seed,
     }[args.cmd](cfg, db, args)
 
 

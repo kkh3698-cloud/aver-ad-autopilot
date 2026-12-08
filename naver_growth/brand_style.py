@@ -20,7 +20,7 @@ from pathlib import Path
 
 import requests
 
-STYLE_VERSION = 2   # 색 추출 방식이 바뀌면 올림 → 저장된 스타일을 다시 계산
+STYLE_VERSION = 3   # 색 추출 방식이 바뀌면 올림 → 저장된 스타일을 다시 계산
 
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
       "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")

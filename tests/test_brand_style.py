@@ -104,3 +104,14 @@ def test_place_fetch_failure_falls_back(cfg_db):
     cfg, db = cfg_db
     out = brand_style.build(cfg, db, fetcher=lambda pid: None)
     assert "가져오지 못해" in out[0] and brand_style.get(db) is None
+
+
+def test_card_text_not_cut_mid_word():
+    """실계정에서 'PT 3회 99,000원'이 '99,000'으로 잘렸던 문제."""
+    s = imagegen._rule_spec({"headline": "PT 3회 99,000원",
+                             "description": "신규 회원 전용 맛보기. 여러 번 수업해 보고 결정하세요. 하양읍 엘핏."})
+    assert s["headline"] == "PT 3회 99,000원" and s["badge"] == "신규 회원 전용"
+    assert s["subline"] == "여러 번 수업해 보고 결정하세요"
+    s2 = imagegen._rule_spec({"headline": "수업 후 운동 영상 제공",
+                              "description": "혼자 운동할 때도 볼 수 있게 수업 후 영상과 피드백을 드려요"})
+    assert s2["subline"].endswith("드려요")

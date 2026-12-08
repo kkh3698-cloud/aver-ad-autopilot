@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from . import copygen
@@ -41,7 +42,7 @@ PROMPT = """네이버 파워링크 '이미지 확장소재'용 그래픽 카드�
 시험하는 것: {hypothesis}
 
 규칙:
-- headline 은 12자 이내, subline 은 22자 이내, badge 는 10자 이내(없으면 빈 문자열).
+- headline 은 15자 이내, subline 은 36자 이내(두 줄), badge 는 10자 이내(없으면 빈 문자열). 단어 중간에서 끊지 마세요.
 - 글은 광고 문구와 <brand_notes> 의 사실에서만 가져오세요. 없는 가격·혜택·수치를 만들지 마세요.
   가격을 쓰면 '신규 회원 전용'을, 무료를 쓰면 '등록 전 체험'을 함께 쓸 수 있을 때만 쓰세요.
 - 의료·치료·교정 효과, 감량 수치, 최상급 표현 금지. 기호는 . , ! ? ' " ( ) - : / % ~ & + 만.
@@ -57,13 +58,36 @@ PROMPT = """네이버 파워링크 '이미지 확장소재'용 그래픽 카드�
 # 디자인 방향
 # ---------------------------------------------------------------------------
 
+BADGE_PHRASES = ["신규 회원 전용", "등록 전 무료 체험", "무료 체험", "사전 예약제", "PT 회원 전용", "네이버 예약"]
+
+
+def _fit(text: str, limit: int) -> str:
+    """단어 단위로 limit 안에 맞추기 (단어 중간에서 자르지 않음)."""
+    text = text.strip(" .,")
+    if len(text) <= limit:
+        return text
+    out = ""
+    for w in text.split():
+        if len((out + " " + w).strip()) > limit:
+            break
+        out = (out + " " + w).strip()
+    return out.strip(" .,")
+
+
 def _rule_spec(p) -> dict:
-    """Claude 없이: 문구에서 바로 카드 구성."""
-    text = f"{p['headline']} {p['description']}"
+    """Claude 없이: 소재 문구를 카드에 맞게 정리 (조건 문구는 배지로, 글은 단어·문장 단위로)."""
+    head, desc = p["headline"].strip(), p["description"].strip()
+    badge = next((b for b in BADGE_PHRASES if b in desc or b in head), "")
+    rest = desc.replace(badge, " ") if badge else desc
+    sentences = [x.strip(" .,") for x in re.split(r"[.!?]\s*", rest) if x.strip(" .,")]
+    # 너무 짧은 조각('맛보기')이나 업체명만 있는 문장은 빼고, 카드에 들어가는 첫 문장
+    good = [x for x in sentences if len(x) >= 6 and "엘핏" not in x] or sentences
+    sub = next((x for x in good if len(x) <= 36), _fit(good[0], 36) if good else "")
+    text = f"{head} {desc}"
     icon = ("play" if "영상" in text else "clipboard" if "상담" in text else "calendar" if "예약" in text
-            else "shower" if "샤워" in text else "person" if "1:1" in text else "dumbbell")
-    return {"headline": p["headline"][:12], "subline": p["description"][:22], "badge": "",
-            "palette": "green", "icon": icon, "reason": "문구 그대로 구성 (Claude 디자인 없이)"}
+            else "shower" if "샤워" in text else "dumbbell" if any(k in text for k in ("PT", "운동", "헬스")) else "person")
+    return {"headline": _fit(head, 15), "subline": sub, "badge": badge,
+            "palette": "green", "icon": icon, "reason": "소재 문구로 구성 (Claude 디자인 없이)"}
 
 
 def _mood(db) -> str:
@@ -89,8 +113,8 @@ def _claude_spec(cfg, p, db=None) -> dict:
 
 def _safe_spec(cfg, spec: dict, banned: list[str]) -> dict:
     """카드 글도 소재와 같은 규칙 검사. 걸리면 그 칸을 비우거나 문구 원문으로 대체."""
-    for key, limit in (("headline", 12), ("subline", 22), ("badge", 10)):
-        t = (spec.get(key) or "").strip()[:limit]
+    for key, limit in (("headline", 15), ("subline", 36), ("badge", 10)):
+        t = _fit(spec.get(key) or "", limit)
         if t and copygen.validate(copygen.Variant(t, "-", "", ""), 99, 99, banned, set()):
             t = ""
         spec[key] = t

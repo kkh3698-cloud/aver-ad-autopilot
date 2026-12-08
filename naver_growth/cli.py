@@ -184,7 +184,23 @@ def cmd_run(cfg, db, args):
     from . import photos as photo_lib
     lines += step("사진 평가", lambda: photo_lib.scan(cfg, db)) or []
     from . import brand_style
-    lines += step("플레이스 스타일", lambda: brand_style.build(cfg, db)) or []
+    style_changed = step("플레이스 스타일", lambda: brand_style.build(cfg, db)) or []
+    lines += style_changed
+    if style_changed and brand_style.get(db):
+        # 스타일이 바뀌면 승인 대기 중인 제안의 광고 이미지도 새 스타일로 다시 만든다
+        from .creative import competitor_names
+        from .imagegen import make_for_proposal
+
+        def _redo():
+            out = []
+            for p in db.proposals(["pending"]):
+                if (p["kind"] or "creative") == "creative" and '"generated": true' in (p["photo"] or ""):
+                    make_for_proposal(cfg, db, p["id"], list(cfg.get("copygen.banned_words", [])) + competitor_names(cfg, db))
+                    if gh_on:
+                        github_ops.refresh_issue(cfg, db, p["id"])
+                    out.append(f"#{p['id']} 광고 이미지를 플레이스 스타일로 다시 만듦")
+            return out
+        lines += step("이미지 갱신", _redo) or []
     ids, notes = (step("소재 제안", lambda: cmd_propose(cfg, db, args)) if client else None) or ([], [])
     if cfg.get("ads.bidding.enabled", False) and client:
         from .executor import apply_plan

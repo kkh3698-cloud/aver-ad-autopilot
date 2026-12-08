@@ -307,6 +307,13 @@ def sync_states(cfg, db, gh: GitHub | None = None) -> list[str]:
     return out
 
 
+def refresh_issue(cfg, db, pid: int) -> None:
+    """제안 내용(이미지 등)이 바뀌면 이슈 본문 갱신."""
+    n = db.kv_get(f"gh_issue:{pid}")
+    if n:
+        client_from_env().update_issue(int(n), body=issue_body(cfg, db, db.proposal(pid)))
+
+
 def post_weekly_report(cfg, db, markdown_fn) -> str | None:
     """매주 1번 주간 리포트 이슈 (같은 날 두 번 안 올림). 지난 리포트는 닫는다."""
     from datetime import date as _date

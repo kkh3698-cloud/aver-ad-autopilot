@@ -70,6 +70,13 @@ keywords_policy:                   # 키워드 정리 제안 (승인 후에만 �
   min_active_keywords: 10          # 켜진 키워드가 이 수 밑으로는 안 끔
   protect_contains: ["하양", "경산", "진량", "영천", "엘핏", "엘피", "근처", "주변"]   # 절대 제안 안 함
 
+budget:                            # Claude 비용 관리 (실제 사용 토큰으로 계산해 월별 누적)
+  monthly_usd: 2.5                 # 이번 달 추정 사용액이 이 금액에 닿으면 Claude 호출 중단 → 기본 문구·규칙 검사로 동작
+  max_calls_per_run: 4             # 실행 1회 최대 호출 수
+  max_output_tokens: 1500          # 문구 생성 1회 출력 상한
+  effort: low                      # 생각 정도 (low 가 가장 저렴)
+  mood_analysis: false             # 플레이스 분위기 분석(사진 판독) — 색은 코드로 무료 계산하므로 기본 끔
+
 approvals:
   channel: github                  # github: 이슈에 👍/👎 로 승인 (무료, 서버 불필요) | telegram | cli
   github_users: []                 # 비우면 저장소 주인만 승인 가능
@@ -84,8 +91,8 @@ inspiration:
     - "남자 커트 추천"
     - "펌 잘하는 미용실"
     - "곱슬 매직 후기"
-  top_k: 12                        # 문구 생성에 참고할 콘텐츠 수
-  per_source: 6                    # 소스별 최대 (한 소스만 쏠리지 않게)
+  top_k: 6                         # 문구 생성에 참고할 콘텐츠 수 (적을수록 입력 토큰 절약)
+  per_source: 3
   max_copied_chars: 10             # 참고 원문과 공백 제외 이만큼 연속 같으면 탈락 (베끼기 방지)
   competitor_names: []             # 문구에 쓰면 안 되는 경쟁사명 (순위 추적 상위 업체는 자동 추가)
   sources:
@@ -95,7 +102,7 @@ inspiration:
 
 copygen:
   provider: auto                   # auto: ANTHROPIC_API_KEY 있으면 Claude(유료, 소액), 없으면 무료 템플릿
-  model: claude-opus-5-5
+  model: claude-haiku-5-5          # 가장 저렴한 모델 (문구 품질을 더 원하면 claude-sonnet-5-5 또는 claude-opus-5-5)
   brand_notes: |
     - 강남역 2번 출구 도보 1분
     - 평일 21시까지 영업, 네이버 예약 가능

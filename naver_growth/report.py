@@ -360,7 +360,10 @@ def build_markdown(cfg, db, today: date | None = None) -> str:
     if done:
         out += ["### 🗂 최근 처리", "| 제안 | 상태 |", "|---|---|"]
         out += [f"| {p['headline']} | {STATUS_KO.get(p['status'], p['status'])} |" for p in done]
-    out += ["", "<sub>이 이슈는 매주 월요일 오후 1시와 승인 처리 때 갱신됩니다. 닫아도 다음 실행 때 다시 열립니다.</sub>"]
+    from . import llm
+    sp = llm.spent(db)
+    out += ["", f"<sub>🤖 이번 달 Claude 사용 추정 ${sp['usd']:.3f} / 예산 ${cfg.get('budget.monthly_usd', 2.5)} ({sp['calls']}회) · "
+                "이 이슈는 매주 월요일 오후 1시와 승인 처리 때 갱신됩니다.</sub>"]
     return "\n".join(out)
 
 
@@ -444,5 +447,9 @@ def build_weekly_markdown(cfg, db, today: date | None = None, owner: str = "") -
                     "(네이버 광고관리 > 도구 메뉴에서 설정, 메뉴 이름은 다를 수 있음)")
     if tips:
         out += ["", "### 💡 참고"] + [f"- {t}" for t in tips]
-    out += ["", "<sub>입찰가는 바꾸지 않습니다 · 모든 변경은 승인 후에만 반영됩니다</sub>"]
+    from . import llm
+    sp = llm.spent(db)
+    out += ["", f"<sub>🤖 이번 달 Claude 사용 추정 ${sp['usd']:.3f} / 예산 ${cfg.get('budget.monthly_usd', 2.5)} "
+                f"({sp['calls']}회, 입력 {sp['in']:,} · 출력 {sp['out']:,} 토큰)</sub>",
+            "<sub>입찰가는 바꾸지 않습니다 · 모든 변경은 승인 후에만 반영됩니다</sub>"]
     return "\n".join(out)

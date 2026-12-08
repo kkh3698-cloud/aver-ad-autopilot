@@ -230,6 +230,18 @@ def cmd_brand_style(cfg, db, args):
     print(json.dumps(brand_style.get(db), ensure_ascii=False, indent=1))
 
 
+def cmd_llm_check(cfg, db, args):
+    """Claude 설정 확인용 아주 작은 호출 (수십 토큰)."""
+    from . import llm
+    if not llm.available(cfg):
+        print("Claude 사용 불가: 키 없음 또는 예산 한도", llm.spent(db))
+        return
+    res = llm.call(cfg, schema={"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"],
+                                "additionalProperties": False},
+                   content="ok 를 true 로 답하세요.", max_tokens=50)
+    print("응답:", res, "| 이번 달 누적:", llm.spent(db))
+
+
 def cmd_report(cfg, db, args):
     from .report import build_report
     print("[report]", build_report(cfg, db))
@@ -262,6 +274,7 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--note", default="")
     sub.add_parser("check-approvals", help="승인 확인 (GitHub 이슈 / 텔레그램)")
     sub.add_parser("brand-style", help="플레이스 스타일(색·분위기) 다시 분석")
+    sub.add_parser("llm-check", help="Claude 설정 확인 (아주 작은 호출)")
     sub.add_parser("run", help="전체 사이클 1회 (cron 용)")
     sub.add_parser("report", help="HTML 리포트 생성")
     sub.add_parser("demo-seed", help="데모 순위 이력 생성")
@@ -271,10 +284,12 @@ def main(argv: list[str] | None = None) -> None:
     db = DB(cfg.db_path)
     from .sync import resolve_adgroups
     resolve_adgroups(cfg, db)  # managed_adgroups: auto 면 지난번 찾은 목록 로드
+    from . import llm
+    llm.configure(db)          # Claude 호출 비용 기록·월 예산
     {
         "discover": cmd_discover, "track": cmd_track, "sync": cmd_sync, "inspire": cmd_inspire,
         "propose": cmd_propose, "proposals": cmd_proposals, "approve": cmd_approve, "reject": cmd_reject,
-        "check-approvals": cmd_check_approvals, "brand-style": cmd_brand_style, "run": cmd_run, "report": cmd_report, "demo-seed": cmd_demo_seed,
+        "check-approvals": cmd_check_approvals, "brand-style": cmd_brand_style, "llm-check": cmd_llm_check, "run": cmd_run, "report": cmd_report, "demo-seed": cmd_demo_seed,
     }[args.cmd](cfg, db, args)
 
 

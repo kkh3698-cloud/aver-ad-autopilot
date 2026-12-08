@@ -97,8 +97,8 @@ def propose(cfg, db, today: date | None = None) -> tuple[list[int], list[str]]:
     c = cfg.get("ads.creative", {}) or {}
     max_active = c.get("max_active_ads", 4)
     max_open = cfg.get("approvals.max_open_per_adgroup", 2)
-    refs = [dict(r) for r in db.top_inspirations(cfg.get("inspiration.top_k", 12),
-                                                  cfg.get("inspiration.per_source", 6))]
+    refs = [dict(r) for r in db.top_inspirations(cfg.get("inspiration.top_k", 6),
+                                                  cfg.get("inspiration.per_source", 3))]
     banned_extra = competitor_names(cfg, db)
     new_ids: list[int] = []
     notes: list[str] = []
@@ -133,18 +133,19 @@ def propose(cfg, db, today: date | None = None) -> tuple[list[int], list[str]]:
                       for r in a["losers"]]
         existing = {tuple(x["label"].split("|", 1)) for x in a["ads"] if "|" in x["label"]}
         existing |= {(p["headline"], p["description"]) for p in db.proposals(adgroup_id=gid)}
-        variants, rejected, patterns = copygen.generate(cfg, gname, winners, loser_info, existing, n,
-                                                        refs, banned_extra, past_tests(cfg, db, gid, today))
-        notes += [f"[{gname}] 문구 탈락: {x}" for x in rejected]
-        # 승인 요청 전 사전 점검 (네이버 검수 기준·사실 확인·사진 선택)
         from . import photos as photo_lib
         from .reviewer import review
         cat = photo_lib.catalog(db)
+        variants, rejected, patterns = copygen.generate(cfg, gname, winners, loser_info, existing, n,
+                                                        refs, banned_extra, past_tests(cfg, db, gid, today), cat)
+        notes += [f"[{gname}] 문구 탈락: {x}" for x in rejected]
+        # 승인 요청 전 사전 점검 (생성 호출 안의 자체 점검 + 규칙 재검사, 사진 선택)
         by_photo = {p["id"]: p for p in cat}
         reviewed, review_notes = review(cfg, variants, cat,
                                         list(cfg.get("copygen.banned_words", [])) + banned_extra, existing)
         notes += [f"[{gname}] {x}" for x in review_notes]
         variants = [v for v, _ in reviewed]
+        cards = [v.card for v in variants]
         reviews = [r for _, r in reviewed]
 
         for i, (v, rv) in enumerate(zip(variants, reviews)):
@@ -172,7 +173,8 @@ def propose(cfg, db, today: date | None = None) -> tuple[list[int], list[str]]:
                 # 맞는 실제 사진이 없으면 그래픽 카드 이미지를 만든다 (가짜 매장 사진은 만들지 않음)
                 from .imagegen import make_for_proposal
                 try:
-                    make_for_proposal(cfg, db, pid, list(cfg.get("copygen.banned_words", [])) + banned_extra)
+                    make_for_proposal(cfg, db, pid, list(cfg.get("copygen.banned_words", [])) + banned_extra,
+                                      card=cards[i])
                 except Exception as e:
                     notes.append(f"[{gname}] #{pid} 이미지 생성 실패: {str(e)[:100]}")
     return new_ids, notes

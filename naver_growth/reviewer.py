@@ -74,36 +74,23 @@ def _rules_only(variants: list[copygen.Variant], photos: list[dict]) -> list[dic
 
 
 def _claude_review(cfg, variants: list[copygen.Variant], photos: list[dict]) -> list[dict]:
-    import anthropic
-
-    client = anthropic.Anthropic()
-    cands = "\n".join(f'<item index="{i}">제목: {v.headline} / 설명: {v.description} / 시험: {v.hypothesis}</item>'
-                      for i, v in enumerate(variants))
-    photo_block = "\n".join(f'<photo id="{p["id"]}" themes="{", ".join(p["themes"])}">{p["description"]}</photo>'
-                            for p in photos)
-    resp = client.beta.messages.create(
-        model=cfg.get("copygen.review_model") or cfg.get("copygen.model", "claude-opus-5-5"),
-        max_tokens=8000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+    """(선택) 별도 검수 호출 — 기본은 꺼짐. 생성 호출 안의 자체 점검을 쓴다 (copygen.separate_review)."""
+    from . import llm
+    cands = "\n".join(f'{i}|{v.headline}|{v.description}' for i, v in enumerate(variants))
+    photo_block = "\n".join(f'{p["id"]}|{",".join(p["themes"])}|{p["description"][:50]}' for p in photos)
+    data = llm.call(
+        cfg, schema=SCHEMA, max_tokens=1200,
         system=SYSTEM.format(industry=cfg.get("business.industry", ""),
                              hmax=cfg.get("ads.creative.headline_max", 15),
                              dmax=cfg.get("ads.creative.description_max", 45))
         + (f"\n\n업종 특화 규칙:\n{cfg.get('copygen.extra_rules')}" if cfg.get("copygen.extra_rules") else ""),
-        messages=[{"role": "user", "content":
-                   f"<brand_notes>\n{cfg.get('copygen.brand_notes', '')}\n</brand_notes>\n\n"
-                   f"<candidates>\n{cands}\n</candidates>\n\n<photos>\n{photo_block}\n</photos>"}],
-    )
-    if resp.stop_reason in ("refusal", "max_tokens"):
-        raise RuntimeError(f"점검 응답 중단: {resp.stop_reason}")
-    data = json.loads(next(b.text for b in resp.content if b.type == "text"))
+        content=f"<brand_notes>\n{cfg.get('copygen.brand_notes', '')}\n</brand_notes>\n"
+                f"<candidates>\n{cands}\n</candidates>\n<photos>\n{photo_block}\n</photos>")
     out = {r["index"]: dict(r, checked_by="claude") for r in data["reviews"]}
     valid_photo = {p["id"] for p in photos}
     for r in out.values():
         if r["photo_id"] not in valid_photo:
             r["photo_id"] = ""
-    # 점검 결과가 빠진 문구는 안전하게 버린다
     return [out.get(i, {"index": i, "verdict": "reject", "risk": "high", "issues": ["점검 결과 없음"],
                         "revised_headline": v.headline, "revised_description": v.description,
                         "photo_id": "", "photo_reason": "", "checked_by": "claude"})
@@ -116,10 +103,19 @@ def review(cfg, variants: list[copygen.Variant], photos: list[dict], banned: lis
     if not variants:
         return [], []
     notes: list[str] = []
-    use_claude = (cfg.get("copygen.review", True) and not cfg.demo
-                  and cfg.secrets.get("ANTHROPIC_API_KEY"))
+    from . import llm
+    valid_photo = {p["id"] for p in photos}
     try:
-        results = _claude_review(cfg, variants, photos) if use_claude else _rules_only(variants, photos)
+        if all(v.review for v in variants):
+            # 생성 호출에서 같이 받은 자체 점검 사용 → 추가 호출 없음 (비용 0)
+            results = [dict(v.review, index=i, verdict="pass", revised_headline=v.headline,
+                            revised_description=v.description, photo_reason="문구에 맞는 사진",
+                            photo_id=v.review.get("photo_id") if v.review.get("photo_id") in valid_photo else "")
+                       for i, v in enumerate(variants)]
+        elif cfg.get("copygen.separate_review", False) and llm.available(cfg):
+            results = _claude_review(cfg, variants, photos)
+        else:
+            results = _rules_only(variants, photos)
     except Exception as e:
         notes.append(f"Claude 사전 점검 실패 — 규칙 검사만 적용: {str(e)[:120]}")
         results = _rules_only(variants, photos)
@@ -135,7 +131,7 @@ def review(cfg, variants: list[copygen.Variant], photos: list[dict], banned: lis
             continue
         if r["verdict"] == "fix":
             fixed = copygen.Variant(r["revised_headline"].strip(), r["revised_description"].strip(),
-                                    v.hypothesis, v.source, v.pattern, v.inspired_by)
+                                    v.hypothesis, v.source, v.pattern, v.inspired_by, v.review, v.card)
             why = copygen.validate(fixed, hmax, dmax, banned, existing)
             if why:
                 notes.append(f"{label} 수정안이 규칙 검사 탈락({why}) — 제외")

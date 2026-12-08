@@ -139,25 +139,18 @@ def extract_palette(image_bytes: bytes) -> dict:
 def _claude_mood(cfg, image_bytes: bytes) -> dict:
     import base64
 
-    import anthropic
     from PIL import Image
+
+    from . import llm
     im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    im.thumbnail((1568, 1568))
+    im.thumbnail((768, 768))
     buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=85)
-    resp = anthropic.Anthropic().messages.create(
-        model=cfg.get("copygen.model", "claude-opus-5-5"),
-        max_tokens=2000,
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-        messages=[{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                         "data": base64.standard_b64encode(buf.getvalue()).decode()}},
-            {"type": "text", "text": PROMPT.format(name=cfg.get("business.name", ""))},
-        ]}],
-    )
-    if resp.stop_reason in ("refusal", "max_tokens"):
-        raise RuntimeError(f"분위기 분석 중단: {resp.stop_reason}")
-    return json.loads(next(b.text for b in resp.content if b.type == "text"))
+    im.save(buf, "JPEG", quality=80)
+    return llm.call(cfg, schema=SCHEMA, max_tokens=400, content=[
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                     "data": base64.standard_b64encode(buf.getvalue()).decode()}},
+        {"type": "text", "text": PROMPT.format(name=cfg.get("business.name", ""))},
+    ])
 
 
 def build(cfg, db, force: bool = False, fetcher=None, mood_fn=None) -> list[str]:
@@ -183,7 +176,8 @@ def build(cfg, db, force: bool = False, fetcher=None, mood_fn=None) -> list[str]
     style = {"version": STYLE_VERSION, "hash": h, "origin": origin, "image": "brand/reference.jpg",
              "palette": extract_palette(data), "updated_at": datetime.now().isoformat(timespec="seconds")}
     mood = None
-    if mood_fn or (cfg.secrets.get("ANTHROPIC_API_KEY") and not cfg.demo):
+    from . import llm
+    if mood_fn or (cfg.get("budget.mood_analysis", False) and llm.available(cfg)):
         try:
             mood = (mood_fn or _claude_mood)(cfg, data)
         except Exception as e:

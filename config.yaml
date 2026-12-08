@@ -75,6 +75,13 @@ keywords_policy:                   # 키워드 정리 제안 (승인 후에만 �
   min_active_keywords: 10          # 켜진 키워드가 이 수 밑으로는 안 끔
   protect_contains: ["하양", "경산", "진량", "영천", "엘핏", "엘피", "근처", "주변"]   # 절대 제안 안 함
 
+budget:                            # Claude 비용 관리 (실제 사용 토큰으로 계산해 월별 누적)
+  monthly_usd: 2.5                 # 이번 달 추정 사용액이 이 금액에 닿으면 Claude 호출 중단 → 기본 문구·규칙 검사로 동작
+  max_calls_per_run: 4             # 실행 1회 최대 호출 수
+  max_output_tokens: 1500          # 문구 생성 1회 출력 상한
+  effort: low                      # 생각 정도 (low 가 가장 저렴)
+  mood_analysis: false             # 플레이스 분위기 분석(사진 판독) — 색은 코드로 무료 계산하므로 기본 끔
+
 approvals:
   channel: github                  # github: 이슈에 👍/👎 로 승인 (무료, 서버 불필요) | telegram | cli
   github_users: []                 # 비우면 저장소 주인만 승인 가능
@@ -100,8 +107,8 @@ inspiration:
                      "체력", "자세", "스쿼트", "웨이트", "필라테스", "바디", "gym", "fitness", "workout"]
   exclude_words: ["면접", "채용", "취업", "발표", "프레젠테이션", "ppt", "파워포인트", "자소서", "인적성",
                   "주식", "코인", "게임"]
-  top_k: 12
-  per_source: 6
+  top_k: 6                         # 문구 생성에 참고할 콘텐츠 수 (적을수록 입력 토큰 절약)
+  per_source: 3
   max_copied_chars: 10             # 참고 원문과 공백 제외 10자 이상 같으면 탈락 (베끼기 방지)
   competitor_names: ["피트밀리하양점", "피트밀리", "알로하피트니스", "알로하", "고도피티", "테일러점", "테일러"]
   sources:
@@ -111,8 +118,8 @@ inspiration:
 
 copygen:
   provider: auto                   # auto: ANTHROPIC_API_KEY 있으면 Claude(유료, 소액), 없으면 무료 템플릿
-  model: claude-opus-5-5
-  review: true                     # 승인 요청 전 Claude 사전 점검 (네이버 검수 기준·사실 확인·사진 선택)
+  model: claude-haiku-5-5          # 가장 저렴한 모델 (문구 품질을 더 원하면 claude-sonnet-5-5 또는 claude-opus-5-5)
+  separate_review: false           # false: 문구 생성 호출 안에서 자체 점검 (추가 비용 0) / true: 별도 검수 호출
   review_max_risk: medium          # 반려 위험이 이보다 높으면(high) 버림
   # 여기 적은 사실만 광고 문구에 쓰입니다. (출처: 네이버 플레이스 설명란, 2026-11-26)
   # 일부러 뺀 것: '교정운동 전문가'·'물리치료학과' (치료·교정이 의료 효과처럼 읽힐 수 있어 금지어로 막음),

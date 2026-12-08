@@ -26,6 +26,7 @@ def _fake_anthropic(monkeypatch, payload, captured):
         def create(self, **kw):
             captured.update(kw)
             return types.SimpleNamespace(stop_reason="end_turn",
+                                         usage=types.SimpleNamespace(input_tokens=100, output_tokens=100),
                                          content=[types.SimpleNamespace(type="text", text=json.dumps(payload, ensure_ascii=False))])
 
     class C:
@@ -36,8 +37,12 @@ def _fake_anthropic(monkeypatch, payload, captured):
 
 
 def test_review_pass_fix_reject(cfg_db, monkeypatch):
+    """(선택 기능) 별도 검수 호출을 켰을 때."""
+    from naver_growth import llm
     cfg, db = cfg_db
+    llm.configure(db)
     cfg.secrets["ANTHROPIC_API_KEY"] = "x"
+    cfg.raw["copygen"]["separate_review"] = True
     V = copygen.Variant
     vs = [V("헬스 처음이라 막막하면", "상담부터 움직임 확인까지 1:1로 알려드려요", "h", "claude"),
           V("하양 PT 무료", "무료로 PT 받아보세요", "h", "claude"),
@@ -62,9 +67,30 @@ def test_review_pass_fix_reject(cfg_db, monkeypatch):
     assert "<brand_notes>" in cap["messages"][0]["content"] and "업종 특화 규칙" in cap["system"]
 
 
-def test_review_fix_must_still_pass_rules(cfg_db, monkeypatch):
+def test_self_review_from_generation_needs_no_extra_call(cfg_db, monkeypatch):
+    """기본: 생성 호출 안의 자체 점검을 써서 검수 호출 0회."""
+    from naver_growth import llm
     cfg, db = cfg_db
+    llm.configure(db)
     cfg.secrets["ANTHROPIC_API_KEY"] = "x"
+    cap = {}
+    _fake_anthropic(monkeypatch, {"reviews": []}, cap)
+    v = copygen.Variant("헬스 처음이라 막막하면", "상담부터 움직임 확인까지", "h", "claude",
+                        review={"risk": "low", "issues": [], "checked_by": "claude-self", "photo_id": ""})
+    hi = copygen.Variant("하양 PT", "상담 가능", "h", "claude",
+                         review={"risk": "high", "issues": ["근거 없는 주장"], "checked_by": "claude-self", "photo_id": ""})
+    passed, notes = reviewer.review(cfg, [v, hi], [], cfg.get("copygen.banned_words"), set())
+    assert cap == {}                                   # Claude 추가 호출 없음
+    assert [x.headline for x, _ in passed] == ["헬스 처음이라 막막하면"]   # 반려 위험 높은 건 버림
+    assert any("사전 점검 탈락" in n for n in notes)
+
+
+def test_review_fix_must_still_pass_rules(cfg_db, monkeypatch):
+    from naver_growth import llm
+    cfg, db = cfg_db
+    llm.configure(db)
+    cfg.secrets["ANTHROPIC_API_KEY"] = "x"
+    cfg.raw["copygen"]["separate_review"] = True
     v = copygen.Variant("하양 PT", "설명", "h", "claude")
     payload = {"reviews": [{"index": 0, "verdict": "fix", "risk": "low", "issues": ["x"],
                             "revised_headline": "하양 최고 PT→체험", "revised_description": "설명",
